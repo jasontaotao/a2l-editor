@@ -292,4 +292,76 @@ public class A2lDiffServiceTests
         report.TotalRemoved.Should().Be(1);
         report.ModuleDiffs[0].AxisDescrDiffs.Should().HaveCount(2);
     }
+
+    // ========================================================
+    // v0.21 B6: 重名块防护 —— ToDictionary 重名抛异常 → 按出现序配对
+    // ========================================================
+
+    private static A2lDocument TwoModuleDoc(string modAComment, string modBComment)
+    {
+        // 用 ModPar 造差异（CompareModuleBlocks 不比较模块 Comment）
+        var mA = DiffFixtures.DocWith().Modules[0] with { ModPar = modAComment };
+        var mB = DiffFixtures.DocWith().Modules[0] with { ModPar = modBComment };
+        return DiffFixtures.DocWith() with { Modules = new[] { mA, mB } };
+    }
+
+    [Fact]
+    public void Diff_DuplicateModuleNames_PairedByOccurrence_NoThrow()
+    {
+        var baseline = TwoModuleDoc("v1", "v1");
+        var modified = TwoModuleDoc("v1", "v2");   // 第二个同名模块有差异
+
+        var report = _sut.DiffDocuments(baseline, modified);
+
+        report.ModuleDiffs.Should().HaveCount(2);
+        report.ModuleDiffs.Select(d => d.ModuleName).Should().Equal("TestModule", "TestModule#1");
+        report.ModuleDiffs[1].Kind.Should().Be(DiffKind.Modified);
+    }
+
+    [Fact]
+    public void Diff_DuplicateMeasurementNames_PairedByOccurrence()
+    {
+        var baseline = DiffFixtures.DocWith(measurements: new[]
+            { DiffFixtures.Meas("X"), DiffFixtures.Meas("X", ecuAddress: 0x1111) });
+        var modified = DiffFixtures.DocWith(measurements: new[]
+            { DiffFixtures.Meas("X"), DiffFixtures.Meas("X", ecuAddress: 0x2222) });
+
+        var report = _sut.DiffDocuments(baseline, modified);
+
+        var measDiffs = report.ModuleDiffs[0].MeasurementDiffs;
+        measDiffs.Select(d => d.BlockName).Should().Equal("X", "X#1");
+        measDiffs[0].Kind.Should().Be(DiffKind.Unchanged);
+        measDiffs[1].Kind.Should().Be(DiffKind.Modified);
+        measDiffs[1].FieldChanges.Should().Contain(fc => fc.FieldName == "EcuAddress");
+    }
+
+    [Fact]
+    public void Diff_DuplicateAxisDescr_SameAttribute_NoThrow()
+    {
+        var baseline = DiffFixtures.DocWith(axisDescr: new[]
+            { DiffFixtures.AxisDescr("CURVE"), DiffFixtures.AxisDescr("CURVE", "Y1") });
+        var modified = DiffFixtures.DocWith(axisDescr: new[]
+            { DiffFixtures.AxisDescr("CURVE"), DiffFixtures.AxisDescr("CURVE", "Y2") });
+
+        var report = _sut.DiffDocuments(baseline, modified);
+
+        var diffs = report.ModuleDiffs[0].AxisDescrDiffs;
+        diffs.Select(d => d.BlockName).Should().Equal("CURVE", "CURVE#1");
+        diffs[1].Kind.Should().Be(DiffKind.Modified);
+    }
+
+    [Fact]
+    public void Diff_ExtraDuplicateOnOneSide_ReportsAddedOrRemoved()
+    {
+        var baseline = DiffFixtures.DocWith(measurements: new[] { DiffFixtures.Meas("X") });
+        var modified = DiffFixtures.DocWith(measurements: new[]
+            { DiffFixtures.Meas("X"), DiffFixtures.Meas("X", ecuAddress: 0x9999) });
+
+        var report = _sut.DiffDocuments(baseline, modified);
+
+        var measDiffs = report.ModuleDiffs[0].MeasurementDiffs;
+        measDiffs.Select(d => d.BlockName).Should().Equal("X", "X#1");
+        measDiffs[0].Kind.Should().Be(DiffKind.Unchanged);
+        measDiffs[1].Kind.Should().Be(DiffKind.Added);
+    }
 }

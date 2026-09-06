@@ -66,31 +66,30 @@ public sealed class A2lDiffService : IA2lDiffService
         // 1. 文档级字段对比
         var docChanges = CompareDocumentFields(baseline, compared);
 
-        // 2. 模块匹配
-        var baselineMods = baseline.Modules.ToDictionary(m => m.Name, StringComparer.Ordinal);
-        var comparedMods = compared.Modules.ToDictionary(m => m.Name, StringComparer.Ordinal);
-        var allNames = new HashSet<string>(baselineMods.Keys.Concat(comparedMods.Keys), StringComparer.Ordinal);
-        var moduleDiffs = new List<ModuleDiff>(allNames.Count);
+        // 2. 模块匹配（v0.21 B6: 重名按出现序配对，不再 ToDictionary 崩溃）
+        var baselineMods = GroupByKey(baseline.Modules, m => m.Name);
+        var comparedMods = GroupByKey(compared.Modules, m => m.Name);
+        var allNames = new HashSet<string>(
+            baselineMods.Keys.Concat(comparedMods.Keys), StringComparer.Ordinal);
+        var moduleDiffs = new List<ModuleDiff>();
 
         foreach (var name in allNames.OrderBy(n => n, StringComparer.Ordinal))
         {
-            var hasLeft = baselineMods.TryGetValue(name, out var left);
-            var hasRight = comparedMods.TryGetValue(name, out var right);
+            baselineMods.TryGetValue(name, out var leftList);
+            comparedMods.TryGetValue(name, out var rightList);
+            leftList ??= new List<A2lModule>();
+            rightList ??= new List<A2lModule>();
 
-            if (!hasLeft)
+            int pairCount = Math.Max(leftList.Count, rightList.Count);
+            for (int i = 0; i < pairCount; i++)
             {
-                // 右新增
-                moduleDiffs.Add(BuildModuleAdded(right!));
-            }
-            else if (!hasRight)
-            {
-                // 左删除
-                moduleDiffs.Add(BuildModuleRemoved(left!));
-            }
-            else
-            {
-                // 两边都有 → 内部对比
-                moduleDiffs.Add(CompareModuleBlocks(left!, right!));
+                var displayName = DisplayKey(name, i);
+                if (i >= leftList.Count)
+                    moduleDiffs.Add(BuildModuleAdded(rightList[i]) with { ModuleName = displayName });
+                else if (i >= rightList.Count)
+                    moduleDiffs.Add(BuildModuleRemoved(leftList[i]) with { ModuleName = displayName });
+                else
+                    moduleDiffs.Add(CompareModuleBlocks(leftList[i], rightList[i]) with { ModuleName = displayName });
             }
         }
 
@@ -283,43 +282,74 @@ public sealed class A2lDiffService : IA2lDiffService
     // 通用块级对比
     // ====================================================================
 
+    // v0.21 B6: 重名安全分组 —— 同名块保留出现顺序，逐对配对。
+    private static Dictionary<string, List<T>> GroupByKey<T>(
+        IReadOnlyList<T> items, Func<T, string> keySelector)
+    {
+        var groups = new Dictionary<string, List<T>>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            var key = keySelector(item);
+            if (!groups.TryGetValue(key, out var list))
+                groups[key] = list = new List<T>();
+            list.Add(item);
+        }
+        return groups;
+    }
+
+    /// <summary>第 i 次（i≥1）出现的展示名："{key}#{i}"。</summary>
+    private static string DisplayKey(string key, int occurrence) =>
+        occurrence == 0 ? key : $"{key}#{occurrence}";
+
     private static List<BlockDiff> CompareBlockCollection<T>(
         IReadOnlyList<T> left, IReadOnlyList<T> right,
         string blockType, Func<T, string> keySelector,
         Func<T, T, List<FieldChange>> fieldComparer)
     {
-        var leftByKey = left.ToDictionary(keySelector, StringComparer.Ordinal);
-        var rightByKey = right.ToDictionary(keySelector, StringComparer.Ordinal);
+        var leftGroups = GroupByKey(left, keySelector);
+        var rightGroups = GroupByKey(right, keySelector);
         var allKeys = new HashSet<string>(
-            leftByKey.Keys.Concat(rightByKey.Keys), StringComparer.Ordinal);
+            leftGroups.Keys.Concat(rightGroups.Keys), StringComparer.Ordinal);
 
-        var results = new List<BlockDiff>(allKeys.Count);
+        var results = new List<BlockDiff>();
         foreach (var key in allKeys.OrderBy(k => k, StringComparer.Ordinal))
         {
-            bool hasLeft = leftByKey.TryGetValue(key, out var leftItem);
-            bool hasRight = rightByKey.TryGetValue(key, out var rightItem);
+            leftGroups.TryGetValue(key, out var lList);
+            rightGroups.TryGetValue(key, out var rList);
+            lList ??= new List<T>();
+            rList ??= new List<T>();
 
-            if (!hasLeft)
+            int pairCount = Math.Max(lList.Count, rList.Count);
+            for (int i = 0; i < pairCount; i++)
             {
-                results.Add(new BlockDiff(blockType, key, DiffKind.Added, Array.Empty<FieldChange>()));
-            }
-            else if (!hasRight)
-            {
-                results.Add(new BlockDiff(blockType, key, DiffKind.Removed, Array.Empty<FieldChange>()));
-            }
-            else
-            {
-                // 两边都有 — 利用 record 值相等性快速判断
-                if (EqualityComparer<T>.Default.Equals(leftItem!, rightItem!))
+                bool hasLeft = i < lList.Count;
+                bool hasRight = i < rList.Count;
+                var displayName = DisplayKey(key, i);
+
+                if (!hasLeft)
                 {
-                    results.Add(new BlockDiff(blockType, key, DiffKind.Unchanged, Array.Empty<FieldChange>()));
+                    results.Add(new BlockDiff(blockType, displayName, DiffKind.Added, Array.Empty<FieldChange>()));
+                }
+                else if (!hasRight)
+                {
+                    results.Add(new BlockDiff(blockType, displayName, DiffKind.Removed, Array.Empty<FieldChange>()));
                 }
                 else
                 {
-                    var changes = fieldComparer(leftItem!, rightItem!);
-                    // Field comparer 排除 SourceLines；如果 SourceLines 是唯一差异，降级 Unchanged
-                    var kind = changes.Count > 0 ? DiffKind.Modified : DiffKind.Unchanged;
-                    results.Add(new BlockDiff(blockType, key, kind, changes));
+                    var leftItem = lList[i];
+                    var rightItem = rList[i];
+                    // 两边都有 — 利用 record 值相等性快速判断
+                    if (EqualityComparer<T>.Default.Equals(leftItem, rightItem))
+                    {
+                        results.Add(new BlockDiff(blockType, displayName, DiffKind.Unchanged, Array.Empty<FieldChange>()));
+                    }
+                    else
+                    {
+                        var changes = fieldComparer(leftItem, rightItem);
+                        // Field comparer 排除 SourceLines；如果 SourceLines 是唯一差异，降级 Unchanged
+                        var kind = changes.Count > 0 ? DiffKind.Modified : DiffKind.Unchanged;
+                        results.Add(new BlockDiff(blockType, displayName, kind, changes));
+                    }
                 }
             }
         }
