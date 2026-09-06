@@ -264,4 +264,217 @@ public sealed class A2lMergeService : IA2lMergeService
 
         return result;
     }
+
+    // ====================================================================
+    //  三路合并（v0.21 C2-5）
+    // ====================================================================
+
+    /// <summary>
+    /// 三路合并（v0.21 C2-5）：共同祖先 + ours/theirs，块级粒度（record 值相等性判定改动）。
+    /// 语义：单侧改动采纳；双侧同改幂等；双侧异改 → 记录冲突并 ours 胜出。
+    /// 限制：同一块内"ours 改字段 A / theirs 改字段 B"视为冲突（不做字段级细粒度合并）。
+    /// </summary>
+    public A2lThreeWayMergeResult MergeThreeWay(A2lDocument ancestor, A2lDocument ours, A2lDocument theirs)
+    {
+        if (ancestor is null) throw new ArgumentNullException(nameof(ancestor));
+        if (ours is null) throw new ArgumentNullException(nameof(ours));
+        if (theirs is null) throw new ArgumentNullException(nameof(theirs));
+
+        var conflicts = new List<ThreeWayConflict>();
+
+        // 1. 文档级字段
+        var version = Pick("Document", "PROJECT", "Version", ancestor.Version, ours.Version, theirs.Version, conflicts);
+        var projectName = Pick("Document", "PROJECT", "ProjectName", ancestor.ProjectName, ours.ProjectName, theirs.ProjectName, conflicts);
+        var projectComment = Pick("Document", "PROJECT", "ProjectComment", ancestor.ProjectComment, ours.ProjectComment, theirs.ProjectComment, conflicts);
+        var headerComment = Pick("Document", "PROJECT", "HeaderComment", ancestor.HeaderComment, ours.HeaderComment, theirs.HeaderComment, conflicts);
+        var modCommon = Pick("Document", "PROJECT", "MOD_COMMON", ancestor.ModCommon, ours.ModCommon, theirs.ModCommon, conflicts);
+
+        // 2. 模块集合（分歧模块再逐块集合合并）
+        var mergedModules = new List<A2lModule>();
+        var ancMods = GroupFirst(ancestor.Modules, m => m.Name);
+        var oursMods = GroupFirst(ours.Modules, m => m.Name);
+        var theirsMods = GroupFirst(theirs.Modules, m => m.Name);
+
+        foreach (var name in OrderedKeys(ancMods, oursMods, theirsMods))
+        {
+            ancMods.TryGetValue(name, out var a);
+            oursMods.TryGetValue(name, out var o);
+            theirsMods.TryGetValue(name, out var t);
+
+            if (a is not null && o is not null && t is not null)
+            {
+                // 注意：A2lModule 含集合属性，record 相等性只比集合引用，不可靠——
+                // 因此模块一律深合并（逐块集合三路合并），冲突只在块级/MOD_PAR 记录。
+                mergedModules.Add(MergeModuleThreeWay($"Module:{name}", a, o, t, conflicts));
+            }
+            else if (a is not null && o is null && t is not null)
+            {
+                if (!Equals(t, a))
+                    conflicts.Add(new ThreeWayConflict("Document", "MODULE", name,
+                        "removed in ours but modified in theirs (ours wins: removed)"));
+            }
+            else if (a is not null && o is not null && t is null)
+            {
+                if (!Equals(o, a))
+                    conflicts.Add(new ThreeWayConflict("Document", "MODULE", name,
+                        "modified in ours but removed in theirs (ours wins: kept)"));
+                mergedModules.Add(o);
+            }
+            else if (o is not null && t is not null)
+            {
+                if (!Equals(o, t))
+                    conflicts.Add(new ThreeWayConflict("Document", "MODULE", name,
+                        "added on both sides with different content (ours wins)"));
+                mergedModules.Add(MergeModuleThreeWay($"Module:{name}", o, o, t, conflicts));
+            }
+            else if (o is not null) mergedModules.Add(o);
+            else if (t is not null) mergedModules.Add(t);
+        }
+
+        var mergedDoc = new A2lDocument(
+            version, projectName, projectComment, headerComment, modCommon, mergedModules,
+            "", 0, HasSemanticEdits: true);
+
+        return new A2lThreeWayMergeResult(mergedDoc, conflicts);
+    }
+
+    private A2lModule MergeModuleThreeWay(string scope, A2lModule ancestor, A2lModule ours, A2lModule theirs,
+        List<ThreeWayConflict> conflicts)
+    {
+        var modPar = Pick(scope, "MOD_PAR", "MOD_PAR", ancestor.ModPar, ours.ModPar, theirs.ModPar, conflicts);
+
+        var (meas, c1) = MergeThreeWayCollection(scope, "MEASUREMENT", ancestor.Measurements, ours.Measurements, theirs.Measurements, m => m.Name);
+        var (chars, c2) = MergeThreeWayCollection(scope, "CHARACTERISTIC", ancestor.Characteristics, ours.Characteristics, theirs.Characteristics, c => c.Name);
+        var (ap, c3) = MergeThreeWayCollection(scope, "AXIS_PTS", ancestor.AxisPts, ours.AxisPts, theirs.AxisPts, a => a.Name);
+        var (apx, c4) = MergeThreeWayCollection(scope, "AXIS_PTS_X", ancestor.AxisPtsX, ours.AxisPtsX, theirs.AxisPtsX, a => a.Name);
+        var (cm, c5) = MergeThreeWayCollection(scope, "COMPU_METHOD", ancestor.CompuMethods, ours.CompuMethods, theirs.CompuMethods, c => c.Name);
+        var (rl, c6) = MergeThreeWayCollection(scope, "RECORD_LAYOUT", ancestor.RecordLayouts, ours.RecordLayouts, theirs.RecordLayouts, r => r.Name);
+        var (gr, c7) = MergeThreeWayCollection(scope, "GROUP", ancestor.Groups, ours.Groups, theirs.Groups, g => g.Name);
+        var (ad, c8) = MergeThreeWayCollection(scope, "AXIS_DESCR", ancestor.AxisDescr, ours.AxisDescr, theirs.AxisDescr, a => a.Attribute);
+        var (ur, c9) = MergeThreeWayCollection(scope, "USER_RIGHTS", ancestor.UserRights, ours.UserRights, theirs.UserRights, u => u.UserId);
+        var (vi, c10) = MergeThreeWayCollection(scope, "VERSION", ancestor.VersionInfo, ours.VersionInfo, theirs.VersionInfo, v => v.VersionNo ?? "");
+
+        conflicts.AddRange(c1); conflicts.AddRange(c2); conflicts.AddRange(c3); conflicts.AddRange(c4);
+        conflicts.AddRange(c5); conflicts.AddRange(c6); conflicts.AddRange(c7); conflicts.AddRange(c8);
+        conflicts.AddRange(c9); conflicts.AddRange(c10);
+
+        // 以 ours 为基底（冲突时 ours 胜出），集合与 MOD_PAR 按三路结果覆盖
+        return ours with
+        {
+            ModPar = modPar,
+            Measurements = meas,
+            Characteristics = chars,
+            AxisPts = ap,
+            AxisPtsX = apx,
+            CompuMethods = cm,
+            RecordLayouts = rl,
+            Groups = gr,
+            AxisDescr = ad,
+            UserRights = ur,
+            VersionInfo = vi,
+        };
+    }
+
+    private static (List<T> merged, List<ThreeWayConflict> conflicts) MergeThreeWayCollection<T>(
+        string scope, string blockType,
+        IReadOnlyList<T> ancestor, IReadOnlyList<T> ours, IReadOnlyList<T> theirs,
+        Func<T, string> keySelector)
+        where T : notnull
+    {
+        var conflicts = new List<ThreeWayConflict>();
+        var merged = new List<T>();
+
+        var ancByKey = GroupFirst(ancestor, keySelector);
+        var oursByKey = GroupFirst(ours, keySelector);
+        var theirsByKey = GroupFirst(theirs, keySelector);
+
+        foreach (var k in OrderedKeys(ancByKey, oursByKey, theirsByKey))
+        {
+            ancByKey.TryGetValue(k, out var a);
+            oursByKey.TryGetValue(k, out var o);
+            theirsByKey.TryGetValue(k, out var t);
+
+            if (a is not null && o is not null && t is not null)
+            {
+                if (Equals(o, a) && !Equals(t, a)) merged.Add(t);
+                else if (Equals(t, a) && !Equals(o, a)) merged.Add(o);
+                else if (Equals(o, t)) merged.Add(o);
+                else
+                {
+                    conflicts.Add(new ThreeWayConflict(scope, blockType, k,
+                        "modified in both sides with different content (ours wins)"));
+                    merged.Add(o);
+                }
+            }
+            else if (a is not null && o is null && t is not null)
+            {
+                // ours 删除：t 未动 → 删除生效；t 改过 → 冲突，仍按 ours 状态（删除）
+                if (!Equals(t, a))
+                    conflicts.Add(new ThreeWayConflict(scope, blockType, k,
+                        "removed in ours but modified in theirs (ours wins: removed)"));
+            }
+            else if (a is not null && o is not null && t is null)
+            {
+                // theirs 删除：o 未动 → 删除生效；o 改过 → 冲突，保留 ours 版本
+                if (!Equals(o, a))
+                {
+                    conflicts.Add(new ThreeWayConflict(scope, blockType, k,
+                        "modified in ours but removed in theirs (ours wins: kept)"));
+                    merged.Add(o);
+                }
+            }
+            else if (a is null && o is not null && t is not null)
+            {
+                // 双侧新增
+                if (!Equals(o, t))
+                    conflicts.Add(new ThreeWayConflict(scope, blockType, k,
+                        "added on both sides with different content (ours wins)"));
+                merged.Add(o);
+            }
+            else if (o is not null) merged.Add(o);   // ours 新增
+            else if (t is not null) merged.Add(t);   // theirs 新增
+            // 仅祖先有（双侧删除）→ 不进结果
+        }
+
+        return (merged, conflicts);
+    }
+
+    /// <summary>值级三选一：单侧改动采纳；双侧同改幂等；双侧异改 → 冲突 + ours。</summary>
+    private static T Pick<T>(string scope, string blockType, string blockName,
+        T ancestor, T ours, T theirs, List<ThreeWayConflict> conflicts)
+    {
+        var oursEq = EqualityComparer<T>.Default.Equals(ours, ancestor);
+        var theirsEq = EqualityComparer<T>.Default.Equals(theirs, ancestor);
+
+        if (oursEq && !theirsEq) return theirs;
+        if (theirsEq && !oursEq) return ours;
+        if (EqualityComparer<T>.Default.Equals(ours, theirs)) return ours;
+
+        conflicts.Add(new ThreeWayConflict(scope, blockType, blockName,
+            "modified in both sides with different content (ours wins)"));
+        return ours;
+    }
+
+    private static Dictionary<string, T> GroupFirst<T>(
+        IReadOnlyList<T> items, Func<T, string> keySelector)
+        where T : notnull
+    {
+        var dict = new Dictionary<string, T>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            var key = keySelector(item);
+            if (!dict.ContainsKey(key)) dict[key] = item;
+        }
+        return dict;
+    }
+
+    private static IEnumerable<string> OrderedKeys<T>(
+        Dictionary<string, T> anc, Dictionary<string, T> ours, Dictionary<string, T> theirs)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var dict in new[] { anc, ours, theirs })
+            foreach (var k in dict.Keys)
+                if (seen.Add(k))
+                    yield return k;
+    }
 }
