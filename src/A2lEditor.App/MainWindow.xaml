@@ -99,7 +99,8 @@
             <TextBlock Text="{Binding StatusMessage}"/>
             <TextBlock Text=" ● " Visibility="{Binding IsDirty, Converter={x:Static ctl:BoolToVisibilityConverter.Instance}}"/>
         </StatusBar>
-        <ctl:ErrorListPanel DockPanel.Dock="Bottom"/>
+        <ctl:ErrorListPanel x:Name="ErrorPanel" DockPanel.Dock="Bottom"
+                            DataContext="{Binding ParseErrors}"/>
         <Grid>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="280"/>

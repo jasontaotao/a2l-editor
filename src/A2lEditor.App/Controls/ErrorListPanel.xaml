@@ -15,7 +15,7 @@
             </StackPanel>
         </Expander.Header>
         <ListBox x:Name="ErrorList"
-                 ItemsSource="{Binding ParseErrors, ElementName=Root}"
+                 ItemsSource="{Binding}"
                  BorderThickness="0"
                  MaxHeight="200"
                  MouseDoubleClick="ErrorList_MouseDoubleClick">
