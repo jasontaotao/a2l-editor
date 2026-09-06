@@ -309,23 +309,24 @@ public sealed class A2lMergeService : IA2lMergeService
             }
             else if (a is not null && o is null && t is not null)
             {
-                if (!Equals(t, a))
+                if (!DeepEquals(t, a))
                     conflicts.Add(new ThreeWayConflict("Document", "MODULE", name,
                         "removed in ours but modified in theirs (ours wins: removed)"));
             }
             else if (a is not null && o is not null && t is null)
             {
-                if (!Equals(o, a))
+                if (!DeepEquals(o, a))
                     conflicts.Add(new ThreeWayConflict("Document", "MODULE", name,
                         "modified in ours but removed in theirs (ours wins: kept)"));
                 mergedModules.Add(o);
             }
             else if (o is not null && t is not null)
             {
-                if (!Equals(o, t))
+                // 双侧新增同名模块：内容不同 → 冲突并整模块取 ours（与块级 ours-wins 同规则）
+                if (!DeepEquals(o, t))
                     conflicts.Add(new ThreeWayConflict("Document", "MODULE", name,
                         "added on both sides with different content (ours wins)"));
-                mergedModules.Add(MergeModuleThreeWay($"Module:{name}", o, o, t, conflicts));
+                mergedModules.Add(o);
             }
             else if (o is not null) mergedModules.Add(o);
             else if (t is not null) mergedModules.Add(t);
@@ -396,9 +397,9 @@ public sealed class A2lMergeService : IA2lMergeService
 
             if (a is not null && o is not null && t is not null)
             {
-                if (Equals(o, a) && !Equals(t, a)) merged.Add(t);
-                else if (Equals(t, a) && !Equals(o, a)) merged.Add(o);
-                else if (Equals(o, t)) merged.Add(o);
+                if (DeepEquals(o, a) && !DeepEquals(t, a)) merged.Add(t);
+                else if (DeepEquals(t, a) && !DeepEquals(o, a)) merged.Add(o);
+                else if (DeepEquals(o, t)) merged.Add(o);
                 else
                 {
                     conflicts.Add(new ThreeWayConflict(scope, blockType, k,
@@ -409,14 +410,14 @@ public sealed class A2lMergeService : IA2lMergeService
             else if (a is not null && o is null && t is not null)
             {
                 // ours 删除：t 未动 → 删除生效；t 改过 → 冲突，仍按 ours 状态（删除）
-                if (!Equals(t, a))
+                if (!DeepEquals(t, a))
                     conflicts.Add(new ThreeWayConflict(scope, blockType, k,
                         "removed in ours but modified in theirs (ours wins: removed)"));
             }
             else if (a is not null && o is not null && t is null)
             {
                 // theirs 删除：o 未动 → 删除生效；o 改过 → 冲突，保留 ours 版本
-                if (!Equals(o, a))
+                if (!DeepEquals(o, a))
                 {
                     conflicts.Add(new ThreeWayConflict(scope, blockType, k,
                         "modified in ours but removed in theirs (ours wins: kept)"));
@@ -426,7 +427,7 @@ public sealed class A2lMergeService : IA2lMergeService
             else if (a is null && o is not null && t is not null)
             {
                 // 双侧新增
-                if (!Equals(o, t))
+                if (!DeepEquals(o, t))
                     conflicts.Add(new ThreeWayConflict(scope, blockType, k,
                         "added on both sides with different content (ours wins)"));
                 merged.Add(o);
@@ -443,16 +444,66 @@ public sealed class A2lMergeService : IA2lMergeService
     private static T Pick<T>(string scope, string blockType, string blockName,
         T ancestor, T ours, T theirs, List<ThreeWayConflict> conflicts)
     {
-        var oursEq = EqualityComparer<T>.Default.Equals(ours, ancestor);
-        var theirsEq = EqualityComparer<T>.Default.Equals(theirs, ancestor);
+        var oursEq = DeepEquals(ours, ancestor);
+        var theirsEq = DeepEquals(theirs, ancestor);
 
         if (oursEq && !theirsEq) return theirs;
         if (theirsEq && !oursEq) return ours;
-        if (EqualityComparer<T>.Default.Equals(ours, theirs)) return ours;
+        if (DeepEquals(ours, theirs)) return ours;
 
         conflicts.Add(new ThreeWayConflict(scope, blockType, blockName,
             "modified in both sides with different content (ours wins)"));
         return ours;
+    }
+
+    /// <summary>
+    /// 结构相等比较：record 默认 Equals 对 IReadOnlyList 集合成员只比引用，
+    /// 独立解析出的同名块（RECORD_LAYOUT.Entries / GROUP.RefMeasurements 等）会被误判为"已改动"。
+    /// 集合成员逐元素递归比较；record 逐属性递归比较；基元/字符串走默认相等性。
+    /// </summary>
+    private static bool DeepEquals(object? x, object? y)
+    {
+        if (ReferenceEquals(x, y)) return true;
+        if (x is null || y is null) return false;
+        var t = x.GetType();
+        if (t != y.GetType()) return false;
+        if (t.IsPrimitive || t.IsEnum || x is string) return x.Equals(y);
+
+        if (t.IsArray)
+        {
+            var arrX = (Array)x;
+            var arrY = (Array)y;
+            if (arrX.Length != arrY.Length) return false;
+            for (var n = 0; n < arrX.Length; n++)
+                if (!DeepEquals(arrX.GetValue(n), arrY.GetValue(n)))
+                    return false;
+            return true;
+        }
+
+        foreach (var i in t.GetInterfaces())
+        {
+            if (!i.IsGenericType || i.GetGenericTypeDefinition() != typeof(IReadOnlyList<>))
+                continue;
+            // Count 声明在基接口 IReadOnlyCollection<> 上；Item(index) 声明在 IReadOnlyList<> 上
+            var elemType = i.GetGenericArguments()[0];
+            var countProp = typeof(IReadOnlyCollection<>)
+                .MakeGenericType(elemType).GetProperty("Count")!;
+            var itemProp = i.GetProperty("Item")!;
+            var count = (int)countProp.GetValue(x)!;
+            if (count != (int)countProp.GetValue(y)!) return false;
+            for (var n = 0; n < count; n++)
+                if (!DeepEquals(itemProp.GetValue(x, new object[] { n }),
+                                itemProp.GetValue(y, new object[] { n })))
+                    return false;
+            return true;
+        }
+
+        var props = t.GetProperties();
+        if (props.Length == 0) return x.Equals(y);
+        foreach (var p in props)
+            if (!DeepEquals(p.GetValue(x), p.GetValue(y)))
+                return false;
+        return true;
     }
 
     private static Dictionary<string, T> GroupFirst<T>(

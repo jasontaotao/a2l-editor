@@ -182,5 +182,32 @@ public class A2lThreeWayMergeTests
         result.MergedDocument.Modules.Should().Contain(m => m.Name == "TestModule");
     }
 
+    [Fact]
+    public void MergeThreeWay_ModuleAddedOnBothSides_Different_OursWinsEntirely()
+    {
+        var oursExtra = new A2lModule("ExtraMod", "m",
+            new[] { Meas("Z", 0x9000) }, Array.Empty<A2lCharacteristic>(),
+            Array.Empty<A2lAxisPts>(), Array.Empty<A2lCompuMethod>(), Array.Empty<A2lRecordLayout>(),
+            Array.Empty<A2lGroup>(), null, Array.Empty<A2lAxisDescr>(), Array.Empty<A2lUserRights>(),
+            Array.Empty<A2lVersionInfo>(), Array.Empty<A2lAxisPtsX>(), new LineRange(0, 0));
+        var theirsExtra = new A2lModule("ExtraMod", "m",
+            new[] { Meas("Z", 0xB000) }, Array.Empty<A2lCharacteristic>(),
+            Array.Empty<A2lAxisPts>(), Array.Empty<A2lCompuMethod>(), Array.Empty<A2lRecordLayout>(),
+            Array.Empty<A2lGroup>(), null, Array.Empty<A2lAxisDescr>(), Array.Empty<A2lUserRights>(),
+            Array.Empty<A2lVersionInfo>(), Array.Empty<A2lAxisPtsX>(), new LineRange(0, 0));
+        var baseDoc = DiffFixtures.DocWith();
+        var ours = new A2lDocument(A2lVersion.V1_31, "TestProject", "Comment", "", null,
+            new[] { baseDoc.Modules[0], oursExtra }, "", 0);
+        var theirs = new A2lDocument(A2lVersion.V1_31, "TestProject", "Comment", "", null,
+            new[] { baseDoc.Modules[0], theirsExtra }, "", 0);
+
+        var result = _sut.MergeThreeWay(baseDoc, ours, theirs);
+
+        result.Conflicts.Should().Contain(c =>
+            c.Scope == "Document" && c.BlockType == "MODULE" && c.BlockName == "ExtraMod");
+        result.MergedDocument.Modules.Should().ContainSingle(m => m.Name == "ExtraMod")
+            .Which.Measurements[0].EcuAddress.Should().Be(0x9000UL);
+    }
+
     private static A2lModule ModuleOf(A2lDocument doc) => doc.Modules[0];
 }
