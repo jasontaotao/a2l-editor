@@ -45,8 +45,12 @@ public partial class A2lTextEditor : UserControl
     private static void OnTextChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
     {
         var ctrl = (A2lTextEditor)d;
-        if (ctrl.Editor.Text != (string)e.NewValue)
-            ctrl.Editor.Text = (string)e.NewValue;
+        var newText = (string)e.NewValue;
+        if (ctrl.Editor.Text != newText)
+            ctrl.Editor.Text = newText;
+        // v0.21 R3: external clear (File > New) must not leave undo state behind.
+        if (string.IsNullOrEmpty(newText))
+            ctrl.Editor.Document.UndoStack.ClearAll();
     }
 
     private void Editor_TextChanged(object sender, EventArgs e)

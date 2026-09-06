@@ -57,7 +57,6 @@ public partial class MainWindowViewModelTests
         var vm = new MainWindowViewModel(dialog.Object);
         vm.OpenCommand.Execute(null);
         vm.ParseErrors.Should().NotBeNull();
-        vm.ErrorCount.Should().Be(vm.ParseErrors.Count);
     }
 
     [Fact]
@@ -69,7 +68,6 @@ public partial class MainWindowViewModelTests
         var vm = new MainWindowViewModel(dialog.Object);
         vm.OpenCommand.Execute(null);
         vm.ParseErrors.Should().NotBeEmpty();
-        vm.ErrorCount.Should().BeGreaterThan(0);
         // Note: v0.1.1 parser produces non-Fatal errors on invalid-sample.a2l (Error severity
         // "Expected MEASUREMENT name"), so result.Value is non-null and FilePath gets set.
         // The assertion spirit — "errors must populate" — is preserved.
@@ -143,5 +141,37 @@ public partial class MainWindowViewModelTests
         vm.ClearRecentCommand.Execute(null);
 
         vm.RecentFiles.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void NewFile_ResetsAllEditorState()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        vm.RawText = "/begin PROJECT \"stale\" /end PROJECT";
+        vm.Title = "a2l-editor — stale.a2l";
+        vm.IsDirty = true;
+        vm.ModuleSummary = "Modules: 1, signals: 9";
+
+        vm.NewFile();
+
+        vm.FilePath.Should().BeEmpty();
+        vm.RawText.Should().BeEmpty();
+        vm.Title.Should().Be("a2l-editor — (no file)");
+        vm.IsDirty.Should().BeFalse();
+        vm.ModuleSummary.Should().BeEmpty();
+        vm.StatusMessage.Should().Be("New file");
+    }
+
+    [Fact]
+    public void NewFile_ClearsParseErrors()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        vm.ParseErrors.Add(new ParseError(1, 1, "stale", ErrorSeverity.Warning));
+
+        vm.NewFile();
+
+        vm.ParseErrors.Should().BeEmpty();
     }
 }

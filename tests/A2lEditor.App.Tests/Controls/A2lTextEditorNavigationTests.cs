@@ -38,4 +38,23 @@ public class A2lTextEditorNavigationTests
             act.Should().NotThrow();
         });
     }
+
+    [Fact]
+    public void ExternalClear_ClearsUndoStack()
+    {
+        StaRunner.Run(() =>
+        {
+            var editor = new A2lTextEditor { Text = "hello" };
+            // Normalize away any undo state from the initial whole-document set,
+            // then create genuine undo state the way user typing does.
+            editor.Editor.Document.UndoStack.ClearAll();
+            editor.Editor.Document.Insert(5, " world");
+            editor.Editor.Document.UndoStack.CanUndo.Should().BeTrue(
+                "sanity: an edit must exist before the external clear");
+
+            editor.Text = ""; // File > New path
+            editor.Editor.Document.UndoStack.CanUndo.Should().BeFalse(
+                "Ctrl+Z after New must not resurrect the previous document");
+        });
+    }
 }

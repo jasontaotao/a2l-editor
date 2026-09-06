@@ -22,7 +22,6 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private string _statusMessage = "Ready";
 
     [ObservableProperty] private ObservableCollection<ParseError> _parseErrors = new();
-    [ObservableProperty] private int _errorCount;
     [ObservableProperty] private ObservableCollection<RecentFileEntry> _recentFiles = new();
     [ObservableProperty] private string _recentFilesStatusMessage = "";
 
@@ -108,11 +107,16 @@ public partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    /// <summary>Reset to an empty (no-file) state. v0.7 stub: clears the file path only.</summary>
+    /// <summary>Reset to an empty (no-file) state (v0.21 R3).</summary>
     public void NewFile()
     {
         FilePath = "";
-        // Future: clear editor + reset document state. v0.7 stub.
+        RawText = "";
+        Title = "a2l-editor — (no file)";
+        IsDirty = false;
+        ModuleSummary = "";
+        StatusMessage = "New file";
+        ParseErrors.Clear();
     }
 
     /// <summary>Save the current text to <paramref name="path"/> and adopt it as the file path.</summary>
@@ -189,14 +193,12 @@ public partial class MainWindowViewModel : ObservableObject
     {
         ParseErrors.Clear();
         foreach (var e in result.Errors) ParseErrors.Add(e);
-        ErrorCount = ParseErrors.Count;
     }
 
     private void SetParseErrors(IReadOnlyList<ParseError> errors)
     {
         ParseErrors.Clear();
         foreach (var e in errors) ParseErrors.Add(e);
-        ErrorCount = ParseErrors.Count;
     }
 
     private void RefreshRecentFiles()
