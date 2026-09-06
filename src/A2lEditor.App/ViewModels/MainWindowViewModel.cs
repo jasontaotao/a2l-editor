@@ -211,6 +211,25 @@ public partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>v0.21 C6: Format = 解析当前文本后语义重排版（未知块逐字保真，B1）。</summary>
+    [RelayCommand]
+    private void Format()
+    {
+        if (string.IsNullOrEmpty(RawText)) return;
+        var result = Asap131Parser.ParseText(RawText);
+        if (result.HasFatalErrors || result.Value is null)
+        {
+            _dialog.ShowError("Format", "Cannot format: document has parse errors.");
+            return;
+        }
+        var writer = new A2lDocumentWriter();
+        using var sw = new StringWriter();
+        writer.WriteToString(result.Value with { HasSemanticEdits = true }, sw);
+        RawText = sw.ToString();
+        IsDirty = true;
+        StatusMessage = "Formatted";
+    }
+
     /// <summary>Re-run semantic validation over the current text and surface findings in the error list.</summary>
     public void Validate()
     {

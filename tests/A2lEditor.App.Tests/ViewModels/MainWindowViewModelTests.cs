@@ -322,4 +322,41 @@ public partial class MainWindowViewModelTests
         vm.IsDirty.Should().BeTrue();
         vm.FilePath.Should().BeEmpty();
     }
+
+    // ====================================================================
+    //  v0.21 C6: Format 菜单 = 语义重排版（解析 → 语义 emit，未知块保真）
+    // ====================================================================
+
+    [Fact]
+    public void Format_NormalizesLayout_AndPreservesUnknownBlocks()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        vm.RawText = "/begin   PROJECT  P \"c\"\n" +
+                     "/begin IF_DATA  XYZ  1 2\n /end IF_DATA\n" +
+                     "/end PROJECT\n";
+
+        vm.FormatCommand.Execute(null);
+
+        vm.RawText.Should().Contain("/begin PROJECT P");
+        vm.RawText.Should().Contain("IF_DATA");              // 未知块保真（B1）
+        vm.IsDirty.Should().BeTrue();
+        vm.StatusMessage.Should().Contain("Formatted");
+        mockDlg.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public void Format_ParseFailure_ShowsErrorAndKeepsText()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        const string broken = "/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n/begin MEASUREMENT X\n";
+        vm.RawText = broken;
+
+        vm.FormatCommand.Execute(null);
+
+        mockDlg.Verify(d => d.ShowError("Format", It.IsAny<string>()), Times.Once);
+        vm.RawText.Should().Be(broken);
+        vm.IsDirty.Should().BeFalse();
+    }
 }

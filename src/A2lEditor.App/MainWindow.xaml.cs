@@ -231,8 +231,9 @@ public partial class MainWindow : Window
 
     private void OnValidate(object sender, ExecutedRoutedEventArgs e) => ViewModel?.Validate();
 
+    // v0.21 C6: Format 实装（语义重排版），逻辑在 ViewModel。
     private void OnFormat(object sender, ExecutedRoutedEventArgs e)
-        => MessageBox.Show("Format not implemented in v0.7 (planned for v0.8+).", "Format");
+        => ViewModel?.FormatCommand.Execute(null);
 
     // v0.21 C4: 业务逻辑在 ViewModel；View 只做转发。
     private void OnApplyMap(object sender, ExecutedRoutedEventArgs e)
