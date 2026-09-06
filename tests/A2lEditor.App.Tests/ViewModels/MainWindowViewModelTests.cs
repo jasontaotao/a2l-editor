@@ -301,4 +301,25 @@ public partial class MainWindowViewModelTests
         mapSvc.Verify(s => s.ApplyAddresses(It.IsAny<A2lDocument>(), It.IsAny<IReadOnlyList<MapSymbol>>(),
             It.IsAny<MapApplyOptions>()), Times.Never);
     }
+
+    // ====================================================================
+    //  v0.21 C5: Save/SaveAs 的 IO 异常经对话框上报，不崩进程
+    //  （错误处理两分法：解析层返回诊断 / IO 层抛异常，GUI 层兜底）
+    // ====================================================================
+
+    [Fact]
+    public void SaveAs_IoError_ShowsErrorAndKeepsDirty()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        vm.RawText = SimpleDocText;
+        vm.IsDirty = true;
+        var badPath = Path.Combine(Path.GetTempPath(), "a2l-no-such-dir-9f3e", "out.a2l");
+
+        vm.SaveAs(badPath);
+
+        mockDlg.Verify(d => d.ShowError("Cannot save", It.Is<string>(s => s.Contains("Write failed"))), Times.Once);
+        vm.IsDirty.Should().BeTrue();
+        vm.FilePath.Should().BeEmpty();
+    }
 }

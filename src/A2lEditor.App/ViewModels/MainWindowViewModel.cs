@@ -69,7 +69,16 @@ public partial class MainWindowViewModel : ObservableObject
                 "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
-        new A2lDocumentWriter().WriteToFile(result.Value, FilePath);
+        // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框
+        try
+        {
+            new A2lDocumentWriter().WriteToFile(result.Value, FilePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _dialog.ShowError("Cannot save", $"Write failed: {ex.Message}");
+            return;
+        }
         IsDirty = false;
         StatusMessage = $"Saved at {DateTime.Now:HH:mm:ss}";
     }
@@ -141,7 +150,16 @@ public partial class MainWindowViewModel : ObservableObject
                 "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
-        new A2lDocumentWriter().WriteToFile(result.Value, path);
+        // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框
+        try
+        {
+            new A2lDocumentWriter().WriteToFile(result.Value, path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _dialog.ShowError("Cannot save", $"Write failed: {ex.Message}");
+            return;
+        }
         FilePath = path;
         IsDirty = false;
         StatusMessage = $"Saved as {Path.GetFileName(path)} at {DateTime.Now:HH:mm:ss}";
