@@ -32,7 +32,9 @@ public sealed class A2lDocumentWriter
     public void WriteToString(A2lDocument doc, TextWriter sw)
     {
         // v0.8 NEW: byte-for-byte emit when RawText is preserved (1:1 read→save lock)
-        if (!string.IsNullOrEmpty(doc.RawText))
+        // v0.21 C1: HasSemanticEdits 显式覆盖该短路——语义修改后必须走语义 emit，
+        // 即便 RawText 仍保留原始文本（RawText 不再被销毁）。
+        if (!string.IsNullOrEmpty(doc.RawText) && !doc.HasSemanticEdits)
         {
             sw.Write(doc.RawText);
             return;

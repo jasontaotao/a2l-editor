@@ -47,6 +47,8 @@ public class A2lMergeServiceTests
         result.MergedDocument.Should().NotBeNull();
         result.MergedDocument!.Modules[0].Measurements[0]
             .EcuAddress.Should().Be(0x2000UL);
+        // v0.21 C1: merge 产物必走 semantic emit
+        result.MergedDocument!.HasSemanticEdits.Should().BeTrue();
     }
 
     // ========================================================

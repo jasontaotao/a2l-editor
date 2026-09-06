@@ -59,13 +59,10 @@ public sealed class MapAlignmentService : IMapAlignmentService
 
         var newDoc = options.DryRun
             ? null
-            // MAP2 fix: DROP RawText when returning the updated document. The writer
-            // short-circuits to RawText verbatim when it is non-empty
-            // (A2lDocumentWriter L18-22), so preserving RawText via "doc with { ... }"
-            // would emit the ORIGINAL bytes and silently discard every ECU_ADDRESS
-            // edit — the map-update --no-dry-run path wrote files back unchanged.
-            // Forcing RawText="" redirects the writer to the semantic emit path.
-            : doc with { Modules = newModules, RawText = "" };
+            // v0.21 C1: 显式不变量——HasSemanticEdits=true 让 Writer 走语义 emit；
+            // RawText 保留原始文本（v0.20 时代 MAP2 修复用的 RawText="" 销毁式
+            // 做法废除，改由 Writer 检查 HasSemanticEdits）。
+            : doc with { Modules = newModules, HasSemanticEdits = true };
 
         return new MapApplyResult(updated, skipped.Count, skipped, newDoc);
     }

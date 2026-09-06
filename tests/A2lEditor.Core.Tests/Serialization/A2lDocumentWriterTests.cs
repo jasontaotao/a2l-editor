@@ -693,6 +693,31 @@ public class A2lDocumentWriterTests
         sw.ToString().Should().Contain("ALIGNMENT_OFFSET 8");
     }
 
+    // ====================================================================
+    //  v0.21 C1: HasSemanticEdits 显式不变量
+    // ====================================================================
+
+    [Fact]
+    public void WriteToString_RawTextWithoutSemanticFlag_EmitsVerbatim()
+    {
+        var doc = new A2lDocument(A2lVersion.V1_31, "P", "c", "", null,
+            new List<A2lModule>(), "<<<RAW>>>", 1);
+        var sw = new StringWriter();
+        new A2lDocumentWriter().WriteToString(doc, sw);
+        sw.ToString().Should().Be("<<<RAW>>>");
+    }
+
+    [Fact]
+    public void WriteToString_RawTextWithSemanticEditsFlag_UsesSemanticEmit()
+    {
+        var doc = new A2lDocument(A2lVersion.V1_31, "P", "c", "", null,
+            new List<A2lModule>(), "<<<RAW>>>", 1,
+            UnknownBlocks: null, SourceEncoding: null, HasSemanticEdits: true);
+        var sw = new StringWriter();
+        new A2lDocumentWriter().WriteToString(doc, sw);
+        sw.ToString().Should().Contain("/begin PROJECT").And.NotContain("<<<RAW>>>");
+    }
+
     /// <summary>
     /// Test helper: runs WriteToString into a StringWriter and returns the produced text.
     /// Exposed as a public nested class so cross-file tests (BmsModelParserVerifyTests)

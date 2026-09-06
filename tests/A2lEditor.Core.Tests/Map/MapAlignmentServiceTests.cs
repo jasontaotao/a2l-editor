@@ -175,4 +175,22 @@ public class MapAlignmentServiceTests
         Asap131Parser.ParseText(written).Value!.Modules[0].Measurements[0]
             .EcuAddress.Should().Be(0xDEADUL);
     }
+
+    // ====================================================================
+    //  v0.21 C1: 语义修改改为显式 HasSemanticEdits 标记——RawText 保留原样
+    //  （v0.20 时代的 RawText="" 销毁式做法废除）。
+    // ====================================================================
+
+    [Fact]
+    public void ApplyAddresses_ResultDocument_KeepsRawTextAndMarksSemanticEdits()
+    {
+        var doc = Asap131Parser.ParseText(RawDocWithEcuAddress).Value!;
+        var syms = new[] { new MapSymbol("VBatt", 0xDEAD) };
+
+        var result = _sut.ApplyAddresses(doc, syms, new MapApplyOptions(false, false, null));
+
+        result.NewDocument!.RawText.Should().Be(doc.RawText,
+            "语义修改不再销毁原始文本");
+        result.NewDocument.HasSemanticEdits.Should().BeTrue();
+    }
 }

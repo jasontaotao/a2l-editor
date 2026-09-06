@@ -60,11 +60,10 @@ public static class ApplyMapCommand
             var result = mapSvc.ApplyAddresses(doc, symbols, new MapApplyOptions(false, true, null));
             if (result.NewDocument is null) return;
 
-            // Serialize back to text: clear RawText so WriteToString generates from model
-            // (preserving address updates that were applied to the model).
+            // Serialize back to text: HasSemanticEdits 已由服务设置（v0.21 C1），直接写即可
             var writer = new A2lDocumentWriter();
             using var sw = new StringWriter();
-            writer.WriteToString(result.NewDocument with { RawText = "" }, sw);
+            writer.WriteToString(result.NewDocument, sw);
             viewModel.RawText = sw.ToString();
         }
         catch (FileNotFoundException ex)

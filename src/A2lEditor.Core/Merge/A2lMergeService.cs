@@ -79,7 +79,7 @@ public sealed class A2lMergeService : IA2lMergeService
         var mergedDoc = new A2lDocument(
             mergedVersion, mergedProjectName, mergedProjectComment,
             mergedHeaderComment, mergedModCommon, mergedModules,
-            "", 0);  // RawText="" → writer 走 semantic emit
+            "", 0, HasSemanticEdits: true);  // v0.21 C1: merge 产物必走 semantic emit
 
         return new A2lMergeResult(mergedDoc, applied, skipped, messages);
     }

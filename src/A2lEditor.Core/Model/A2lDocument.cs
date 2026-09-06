@@ -14,7 +14,8 @@ public sealed record A2lDocument(
     string RawText,
     int SourceLineCount,
     IReadOnlyList<A2lUnknownBlock>? UnknownBlocks = null,
-    string? SourceEncoding = null)
+    string? SourceEncoding = null,
+    bool HasSemanticEdits = false)
 {
     /// <summary>PROJECT 级未建模块的逐字保留（v0.21 B1）。恒非空。</summary>
     public IReadOnlyList<A2lUnknownBlock> UnknownBlockList =>
