@@ -10,12 +10,44 @@ public sealed class Asap131Parser
     private int _pos;
     private readonly List<ParseError> _errors = new();
     private readonly string _rawText;
+    private readonly int[] _lineStarts;
 
     private Asap131Parser(string text)
     {
         _rawText = text;
+        _lineStarts = BuildLineStarts(text);
         var lexer = new Asap131Lexer(text);
         _tokens = lexer.Tokenize();
+    }
+
+    private static int[] BuildLineStarts(string text)
+    {
+        var starts = new List<int> { 0 };
+        for (int i = 0; i < text.Length; i++)
+            if (text[i] == '\n') starts.Add(i + 1);
+        return starts.ToArray();
+    }
+
+    // v0.21 B1: token (line,col) → _rawText 偏移。依赖 B3 修复后的精确行列。
+    private int OffsetOf(int line, int col)
+    {
+        int lineIndex = Math.Clamp(line - 1, 0, _lineStarts.Length - 1);
+        return Math.Min(_lineStarts[lineIndex] + Math.Max(col, 1) - 1, _rawText.Length);
+    }
+
+    // SkipToMatchingEnd 之后调用：Current 是块后的第一个 token（或 Eof）。
+    private A2lUnknownBlock CaptureRawBlock(string blockType, int startLine, int startCol)
+    {
+        // "/end <NAME>" 的 NAME 不在关键字表时是 Identifier，
+        // SkipToMatchingEnd 的收尾 TryConsumeKeyword("/end") 不会消费它 —— 补吃，保证 span 完整。
+        if (Current.Kind == TokenKind.Identifier && Current.Text == blockType)
+            Consume();
+        int start = OffsetOf(startLine, startCol);
+        int end = Current.Kind == TokenKind.Eof
+            ? _rawText.Length
+            : OffsetOf(Current.Line, Current.Column);
+        var raw = _rawText.Substring(start, Math.Clamp(end - start, 0, _rawText.Length - start));
+        return new A2lUnknownBlock(blockType, raw.TrimEnd(), new LineRange(startLine, Current.Line));
     }
 
     public static ParseResult<A2lDocument> ParseText(string text)
@@ -48,6 +80,7 @@ public sealed class Asap131Parser
         var version = A2lVersion.V1_31;
         string projectName = "", projectComment = "", headerComment = "";
         var modules = new List<A2lModule>();
+        var projectUnknownBlocks = new List<A2lUnknownBlock>();  // v0.21 B1
         A2lModCommon? modCommon = null;  // v0.3: track MOD_COMMON block
 
         // ASAP2_VERSION line
@@ -91,6 +124,7 @@ public sealed class Asap131Parser
                 while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin" &&
                        _pos + 1 < _tokens.Count && _tokens[_pos + 1].Text != "MODULE")
                 {
+                    int beginLine = Current.Line, beginCol = Current.Column;  // v0.21 B1
                     Consume(); // /begin
                     if (TryConsumeKeyword("MOD_COMMON"))
                     {
@@ -98,8 +132,13 @@ public sealed class Asap131Parser
                     }
                     else
                     {
-                        // Other project-level blocks (AXIS_DESCR, USER_RIGHTS, etc.) — v0.4
+                        // Other project-level blocks (FUNCTION, COMPU_VTAB, …)
+                        // v0.21 B1: 原样捕获，不再静默丢弃。块名不在关键字表时是 Identifier。
+                        var unknownName = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
+                            ? Consume().Text
+                            : "?";
                         SkipToMatchingEnd();
+                        projectUnknownBlocks.Add(CaptureRawBlock(unknownName, beginLine, beginCol));
                     }
                 }
 
@@ -124,7 +163,8 @@ public sealed class Asap131Parser
 
         var doc = new A2lDocument(
             version, projectName, projectComment, headerComment,
-            modCommon, modules, _rawText, _rawText.Count(c => c == '\n') + 1);
+            modCommon, modules, _rawText, _rawText.Count(c => c == '\n') + 1,
+            projectUnknownBlocks);
 
         return _errors.Any(e => e.Severity == ErrorSeverity.Fatal)
             ? ParseResult<A2lDocument>.Failure(_errors)
@@ -147,6 +187,7 @@ public sealed class Asap131Parser
         var userRights = new List<A2lUserRights>();
         var versionInfo = new List<A2lVersionInfo>();
         var axisPtsX = new List<A2lAxisPtsX>();  // v0.6: AXIS_PTS_X list
+        var unknownBlocks = new List<A2lUnknownBlock>();  // v0.21 B1: 未知块逐字保留
         string? moduleModPar = null;  // v0.3: track MOD_PAR comment
 
         // P0-A fix: only "/end MODULE" (with the matching block-name) terminates
@@ -176,8 +217,12 @@ public sealed class Asap131Parser
             }
             if (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
             {
+                int beginLine = Current.Line, beginCol = Current.Column;  // v0.21 B1: /begin 坐标
                 Consume();
-                var blockName = Current.Kind == TokenKind.Keyword ? Consume().Text : "?";
+                // v0.21 B1: 未知块名（IF_DATA 等）不在关键字表，是 Identifier —— 同样接受。
+                var blockName = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
+                    ? Consume().Text
+                    : "?";
                 switch (blockName)
                 {
                     case "MEASUREMENT":
@@ -227,9 +272,13 @@ public sealed class Asap131Parser
                         axisPtsX.Add(ParseAxisPtsX());
                         break;
                     default:
-                        _errors.Add(Error($"Unknown block {blockName}, skipped", ErrorSeverity.Warning));
+                    {
+                        // v0.21 B1: 未知块原样捕获（不再仅丢弃），语义保存后仍可回写。
+                        _errors.Add(Error($"Unknown block {blockName}, preserved verbatim", ErrorSeverity.Warning));
                         SkipToMatchingEnd();
+                        unknownBlocks.Add(CaptureRawBlock(blockName, beginLine, beginCol));
                         break;
+                    }
                 }
             }
             else
@@ -242,7 +291,7 @@ public sealed class Asap131Parser
         range = new LineRange(startLine, endLine);
         return new A2lModule(name, comment, measurements, characteristics, axisPts,
             compuMethods, recordLayouts, groups, moduleModPar,
-            axisDescr, userRights, versionInfo, axisPtsX, range);
+            axisDescr, userRights, versionInfo, axisPtsX, range, unknownBlocks);
     }
 
     // v0.3 PATCH: stash for MOD_COMMON found inside a MODULE block (v1.61 layout).

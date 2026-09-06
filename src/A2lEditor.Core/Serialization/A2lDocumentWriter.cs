@@ -63,6 +63,12 @@ public sealed class A2lDocumentWriter
             sw.WriteLine("/end MOD_COMMON");
         }
 
+        // v0.21 B1: 未建模块原样 emit（仅语义路径；RawText 短路不受影响）。
+        foreach (var ub in doc.UnknownBlockList)
+        {
+            sw.WriteLine(ub.RawText);
+        }
+
         foreach (var module in doc.Modules)
         {
             WriteModule(sw, module);
@@ -113,6 +119,12 @@ public sealed class A2lDocumentWriter
         foreach (var ad in module.AxisDescr) WriteAxisDescr(sw, ad);
         foreach (var ur in module.UserRights) WriteUserRights(sw, ur);
         foreach (var vi in module.VersionInfo) WriteVersionInfo(sw, vi);
+
+        // v0.21 B1: 未建模块（IF_DATA 等）原样 emit，防止语义保存丢数据。
+        foreach (var ub in module.UnknownBlockList)
+        {
+            sw.WriteLine(ub.RawText);
+        }
 
         sw.WriteLine("/end MODULE");
     }

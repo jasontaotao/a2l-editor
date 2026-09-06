@@ -1,3 +1,4 @@
+using System;
 using A2lEditor.Core.Parsing;
 using UtfUnknown;
 
@@ -11,8 +12,13 @@ public sealed record A2lDocument(
     A2lModCommon? ModCommon,
     IReadOnlyList<A2lModule> Modules,
     string RawText,
-    int SourceLineCount)
+    int SourceLineCount,
+    IReadOnlyList<A2lUnknownBlock>? UnknownBlocks = null)
 {
+    /// <summary>PROJECT 级未建模块的逐字保留（v0.21 B1）。恒非空。</summary>
+    public IReadOnlyList<A2lUnknownBlock> UnknownBlockList =>
+        UnknownBlocks ?? Array.Empty<A2lUnknownBlock>();
+
     public int TotalMeasurementCount =>
         Modules.Sum(m => m.Measurements.Count);
 
