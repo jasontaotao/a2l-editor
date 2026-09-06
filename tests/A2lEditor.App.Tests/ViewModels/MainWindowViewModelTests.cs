@@ -359,4 +359,40 @@ public partial class MainWindowViewModelTests
         vm.RawText.Should().Be(broken);
         vm.IsDirty.Should().BeFalse();
     }
+
+    // ====================================================================
+    //  v0.21 C7: 关闭前未保存提示（脏文档 → Confirm；干净 → 静默放行）
+    // ====================================================================
+
+    [Fact]
+    public void ConfirmClose_CleanDocument_ReturnsTrueWithoutDialog()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        var vm = new MainWindowViewModel(mockDlg.Object);
+
+        vm.ConfirmClose().Should().BeTrue();
+        mockDlg.Verify(d => d.Confirm(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public void ConfirmClose_DirtyAndUserCancels_ReturnsFalse()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.Confirm("a2l-editor", It.IsAny<string>())).Returns(false);
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        vm.IsDirty = true;
+
+        vm.ConfirmClose().Should().BeFalse();
+    }
+
+    [Fact]
+    public void ConfirmClose_DirtyAndUserConfirms_ReturnsTrue()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.Confirm("a2l-editor", It.IsAny<string>())).Returns(true);
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        vm.IsDirty = true;
+
+        vm.ConfirmClose().Should().BeTrue();
+    }
 }

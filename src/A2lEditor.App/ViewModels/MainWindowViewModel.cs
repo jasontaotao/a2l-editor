@@ -211,6 +211,13 @@ public partial class MainWindowViewModel : ObservableObject
         }
     }
 
+    /// <summary>v0.21 C7: 关闭前未保存提示——脏文档弹 Confirm；true=允许关闭。</summary>
+    public bool ConfirmClose()
+    {
+        if (!IsDirty) return true;
+        return _dialog.Confirm("a2l-editor", "Document has unsaved changes. Close anyway?");
+    }
+
     /// <summary>v0.21 C6: Format = 解析当前文本后语义重排版（未知块逐字保真，B1）。</summary>
     [RelayCommand]
     private void Format()

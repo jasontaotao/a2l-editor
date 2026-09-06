@@ -31,7 +31,7 @@ public partial class MainWindow : Window
         // Resolves ViewModel lazily: DataContext is assigned after the ctor
         // (App.OnStartup uses an object initializer).
         ErrorPanel.NavigateToLineRequested += line => ViewModel?.JumpToLineCommand.Execute(line);
-        Closing += (s, e) => _debounceTimer.Stop();
+        Closing += OnClosing;
     }
 
     /// <summary>Current view model resolved from DataContext (null before DI wires it up).</summary>
@@ -258,6 +258,14 @@ public partial class MainWindow : Window
     // --- v0.7 debounced tree rebuild ------------------------------------------
     // Each TextChanged event restarts the 200 ms timer; if no further changes arrive
     // before the tick, the tree is rebuilt exactly once.
+
+    // v0.21 C7: close gate — dirty document asks for confirmation via the dialog service.
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        _debounceTimer.Stop();
+        if (ViewModel is { IsDirty: true } && !ViewModel.ConfirmClose())
+            e.Cancel = true;
+    }
 
     private void OnEditorTextChanged(object? sender, EventArgs e)
     {
