@@ -46,14 +46,15 @@ The following functionality is implemented and covered by the current test suite
 - **AXIS_DESCR 属性匹配** — diff/merge 中的 AXIS_DESCR 从索引位置匹配改为按 `Attribute` 字段匹配，消除因插入/删除条目导致的索引错位。`CompareBlockCollectionByIndex` / `MergeBlocksByIndex` 已废弃，由通用 name-keyed 方法替代。
 - **交互式合并冲突解决** — `IA2lMergeService.Merge()` 新增可选 `acceptedChanges` 参数（`HashSet<string>`，键格式 `"BlockType:Name"`），仅应用用户接受的变更。WPF `DiffReportDialog` 的 "Save Merged..." 按钮改为先弹出 `MergeConflictDialog` 审查窗，显示所有 Modified/Added/Removed 变更列表，用户可逐个勾选跳过后执行合并。2 个 Core 测试 + 4 个 ChangeItem 测试覆盖。
 - **v0.21 — UI wiring fixes** — ErrorListPanel 数据绑定 + 双击跳转真正接通、View > Toggle Tree 实现列宽切换、File > New 全量重置编辑器状态并清空 undo 栈、移除死属性 `ErrorCount`。13 个新 UI 回归测试锁定。
+- **v0.21 Batch B — 数据正确性修复** — 未知 ASAP2 块（IF_DATA 等）语义编辑后原样保留、ECU_ADDRESS 按前缀解析（0x→hex / 纯数字→decimal）且写回保真、块注释/字符串转义/十六进制字面量的行列号漂移修复、Excel 导出→再导入保真（CHARACTERISTIC 的 DataType/Conversion 不再丢失）+ 非法输入行级报错、统一文件加载入口（UtfUnknown 检测，新增 `System.Text.Encoding.CodePages` 使 GB18030 正确解码，UTF-16/32 源文件按原编码写回）、重名模块/块 diff/merge 崩溃防护（按出现序配对）、合并冲突对话框统计全部块类型 + acceptedChanges 键补 module 命名空间（含 MOD_PAR 门控）。31+2 个新测试锁定。
 
 ## Tests
 
-218 passing + 0 skip across 4 test projects:
+251 passing + 0 skip across 4 test projects:
 
-- `A2lEditor.Core.Tests` — 151
+- `A2lEditor.Core.Tests` — 182 (v0.21 Batch B adds 31 data-correctness tests)
 - `A2lEditor.Cli.Tests` — 14
-- `A2lEditor.App.Tests` — 47 (v0.21 adds 13 UI-wiring regression tests: ErrorListPanel binding ×5, double-click navigation ×2, Toggle Tree ×3, NewFile/undo-stack ×3)
+- `A2lEditor.App.Tests` — 49 (v0.21: 13 UI-wiring regression tests + 2 merge-dialog tests)
 - `A2lEditor.IntegrationTests` — 6
 
 ## Deferred to v1.0+
