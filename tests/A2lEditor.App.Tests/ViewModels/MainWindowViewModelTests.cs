@@ -18,14 +18,14 @@ public partial class MainWindowViewModelTests
         Path.Combine(AppContext.BaseDirectory, "samples");
 
     [Fact]
-    public void OpenCommand_LoadsFile_UpdatesTitleAndModuleSummary()
+    public async Task OpenCommand_LoadsFile_UpdatesTitleAndModuleSummary()
     {
         var mockDlg = new Mock<IDialogService>();
         // FIX (Plan v0.1.1): absolute path anchored to test bin directory.
         mockDlg.Setup(d => d.OpenA2lFile())
             .Returns(Path.Combine(SamplesDir(), "BmsModel.a2l"));
         var vm = new MainWindowViewModel(mockDlg.Object);
-        vm.OpenCommand.Execute(null);
+        await vm.OpenCommand.ExecuteAsync(null);
         vm.Title.Should().Contain("BmsModel.a2l");
         vm.RawText.Should().NotBeEmpty();
         vm.IsDirty.Should().BeFalse();
@@ -42,34 +42,34 @@ public partial class MainWindowViewModelTests
     }
 
     [Fact]
-    public void OpenCommand_UserCancelsDialog_NoStateChange()
+    public async Task OpenCommand_UserCancelsDialog_NoStateChange()
     {
         var mockDlg = new Mock<IDialogService>();
         mockDlg.Setup(d => d.OpenA2lFile()).Returns((string?)null);
         var vm = new MainWindowViewModel(mockDlg.Object);
-        vm.OpenCommand.Execute(null);
+        await vm.OpenCommand.ExecuteAsync(null);
         vm.Title.Should().Be("a2l-editor — (no file)");
     }
 
     [Fact]
-    public void Open_ValidFile_PopulatesParseErrors_WithWarnings()
+    public async Task Open_ValidFile_PopulatesParseErrors_WithWarnings()
     {
         var dialog = new Mock<IDialogService>();
         dialog.Setup(d => d.OpenA2lFile()).Returns(Path.Combine(
             AppContext.BaseDirectory, "..", "..", "..", "..", "..", "samples", "BmsModel.a2l"));
         var vm = new MainWindowViewModel(dialog.Object);
-        vm.OpenCommand.Execute(null);
+        await vm.OpenCommand.ExecuteAsync(null);
         vm.ParseErrors.Should().NotBeNull();
     }
 
     [Fact]
-    public void Open_InvalidFile_PopulatesParseErrors_WithErrorsAndDoesNotSetFilePath()
+    public async Task Open_InvalidFile_PopulatesParseErrors_WithErrorsAndDoesNotSetFilePath()
     {
         var dialog = new Mock<IDialogService>();
         dialog.Setup(d => d.OpenA2lFile()).Returns(Path.Combine(
             AppContext.BaseDirectory, "..", "..", "..", "..", "..", "samples", "invalid-sample.a2l"));
         var vm = new MainWindowViewModel(dialog.Object);
-        vm.OpenCommand.Execute(null);
+        await vm.OpenCommand.ExecuteAsync(null);
         vm.ParseErrors.Should().NotBeEmpty();
         // Note: v0.1.1 parser produces non-Fatal errors on invalid-sample.a2l (Error severity
         // "Expected MEASUREMENT name"), so result.Value is non-null and FilePath gets set.
@@ -78,7 +78,7 @@ public partial class MainWindowViewModelTests
     }
 
     [Fact]
-    public void Save_ParserFailure_PopulatesParseErrors_DoesNotWriteFile()
+    public async Task Save_ParserFailure_PopulatesParseErrors_DoesNotWriteFile()
     {
         var dialog = new Mock<IDialogService>();
         var tempFile = Path.Combine(Path.GetTempPath(), "a2l-save-test-" + Guid.NewGuid().ToString("N") + ".a2l");
@@ -86,7 +86,7 @@ public partial class MainWindowViewModelTests
 
         dialog.Setup(d => d.OpenA2lFile()).Returns(tempFile);
         var vm = new MainWindowViewModel(dialog.Object);
-        vm.OpenCommand.Execute(null);
+        await vm.OpenCommand.ExecuteAsync(null);
         // Use unsupported ASAP2 version (1.71 → Fatal) so Save aborts before writing.
         vm.RawText = "ASAP2_VERSION  1 71";
         vm.SaveCommand.Execute(null);
@@ -96,13 +96,13 @@ public partial class MainWindowViewModelTests
     }
 
     [Fact]
-    public void OpenRecent_NonExistentFile_RemovesFromRecentAndShowsError()
+    public async Task OpenRecent_NonExistentFile_RemovesFromRecentAndShowsError()
     {
         var dialog = new Mock<IDialogService>();
         var vm = new MainWindowViewModel(dialog.Object);
         var ghost = @"C:\does\not\exist-" + Guid.NewGuid().ToString("N") + ".a2l";
 
-        vm.OpenRecentCommand.Execute(ghost);
+        await vm.OpenRecentCommand.ExecuteAsync(ghost);
 
         dialog.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Once);
         vm.RecentFiles.Should().NotContain(e => e.FullPath == ghost);
@@ -179,18 +179,36 @@ public partial class MainWindowViewModelTests
     }
 
     // ====================================================================
+    //  v0.21 C2-2: 异步打开——AwaitedCommand 后状态完整（大文件不冻 UI）
+    // ====================================================================
+
+    [Fact]
+    public async Task OpenAsync_AwaitedCommand_HasFullyLoadedState()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.OpenA2lFile()).Returns(Path.Combine(SamplesDir(), "BmsModel.a2l"));
+        var vm = new MainWindowViewModel(mockDlg.Object);
+
+        await vm.OpenCommand.ExecuteAsync(null);
+
+        vm.Title.Should().Contain("BmsModel.a2l");
+        vm.RawText.Should().NotBeEmpty();
+        vm.IsFileOpen.Should().BeTrue();
+    }
+
+    // ====================================================================
     //  v0.21 C3: Export to Excel 下沉到 ViewModel
     // ====================================================================
 
     [Fact]
-    public void ExportToExcel_WritesFileAndReportsStatus()
+    public async Task ExportToExcel_WritesFileAndReportsStatus()
     {
         var mockDlg = new Mock<IDialogService>();
         var tmp = Path.Combine(Path.GetTempPath(), $"a2l-export-{Guid.NewGuid():N}.xlsx");
         mockDlg.Setup(d => d.OpenA2lFile()).Returns(Path.Combine(SamplesDir(), "BmsModel.a2l"));
         mockDlg.Setup(d => d.SaveExcelFile("signals.xlsx")).Returns(tmp);
         var vm = new MainWindowViewModel(mockDlg.Object);
-        vm.OpenCommand.Execute(null);
+        await vm.OpenCommand.ExecuteAsync(null);
         try
         {
             vm.ExportToExcelCommand.Execute(null);
@@ -201,13 +219,13 @@ public partial class MainWindowViewModelTests
     }
 
     [Fact]
-    public void ExportToExcel_UserCancelsDialog_NoExportNoStatus()
+    public async Task ExportToExcel_UserCancelsDialog_NoExportNoStatus()
     {
         var mockDlg = new Mock<IDialogService>();
         mockDlg.Setup(d => d.OpenA2lFile()).Returns(Path.Combine(SamplesDir(), "BmsModel.a2l"));
         mockDlg.Setup(d => d.SaveExcelFile(It.IsAny<string>())).Returns((string?)null);
         var vm = new MainWindowViewModel(mockDlg.Object);
-        vm.OpenCommand.Execute(null);
+        await vm.OpenCommand.ExecuteAsync(null);
         vm.ExportToExcelCommand.Execute(null);
         vm.StatusMessage.Should().NotContain("Exported to:");
         mockDlg.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);

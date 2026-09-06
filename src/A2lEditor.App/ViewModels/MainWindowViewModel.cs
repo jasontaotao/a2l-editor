@@ -50,11 +50,11 @@ public partial class MainWindowViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void Open()
+    private async Task OpenAsync()
     {
         var path = _dialog.OpenA2lFile();
         if (path is null) return;
-        LoadFromPath(path);
+        await LoadFromPathAsync(path);
     }
 
     [RelayCommand]
@@ -92,7 +92,7 @@ public partial class MainWindowViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void OpenRecent(string? path)
+    private async Task OpenRecentAsync(string? path)
     {
         if (string.IsNullOrEmpty(path)) return;
         if (!File.Exists(path))
@@ -109,7 +109,7 @@ public partial class MainWindowViewModel : ObservableObject
             }
             return;
         }
-        LoadFromPath(path);
+        await LoadFromPathAsync(path);
     }
 
     [RelayCommand]
@@ -288,23 +288,28 @@ public partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    private void LoadFromPath(string path)
+    /// <summary>v0.21 C2-2: 异步加载——读取/解析在后台线程，大文件不冻 UI；结果回贴调用上下文。</summary>
+    private async Task LoadFromPathAsync(string path)
     {
-        var result = Asap131Parser.ParseFile(path);
+        var (text, encodingWebName) = await A2lTextFileReader.ReadTextAsync(path);
+        var result = await Asap131Parser.ParseTextAsync(text);
+        var doc = result.Value is null
+            ? null
+            : result.Value with { SourceEncoding = encodingWebName };
         UpdateParseErrors(result);
-        if (result.HasFatalErrors || result.Value is null)
+        if (result.HasFatalErrors || doc is null)
         {
             _dialog.ShowError("Parse failed", string.Join("\n",
                 result.Errors.Select(e => $"L{e.Line}: {e.Message}")));
             return;
         }
         FilePath = path;
-        RawText = result.Value.RawText;
+        RawText = doc.RawText;
         Title = $"a2l-editor — {Path.GetFileName(path)}";
         IsDirty = false;
-        var total = result.Value.Modules.Sum(m => m.Measurements.Count + m.Characteristics.Count);
-        ModuleSummary = $"Modules: {result.Value.Modules.Count}, signals: {total}";
-        StatusMessage = $"Parsed {result.Value.SourceLineCount} lines, {result.Errors.Count} warnings";
+        var total = doc.Modules.Sum(m => m.Measurements.Count + m.Characteristics.Count);
+        ModuleSummary = $"Modules: {doc.Modules.Count}, signals: {total}";
+        StatusMessage = $"Parsed {doc.SourceLineCount} lines, {result.Errors.Count} warnings";
 
         try
         {
