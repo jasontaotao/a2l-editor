@@ -13,8 +13,21 @@ public static class A2lTextFileReader
 {
     public static (string Text, string EncodingWebName) ReadText(string path)
     {
-        CodePagesEncodingSupport.EnsureRegistered();
         var bytes = File.ReadAllBytes(path);
+        return Decode(bytes);
+    }
+
+    /// <summary>v0.21 C2-1: 异步读入（大文件不阻塞调用线程）；检测/解码逻辑与同步版共用。</summary>
+    public static async Task<(string Text, string EncodingWebName)> ReadTextAsync(
+        string path, CancellationToken ct = default)
+    {
+        var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
+        return Decode(bytes);
+    }
+
+    private static (string Text, string EncodingWebName) Decode(byte[] bytes)
+    {
+        CodePagesEncodingSupport.EnsureRegistered();
         var detected = CharsetDetector.DetectFromBytes(bytes);
         var encoding = ResolveEncoding(detected);
         var text = encoding.GetString(bytes);

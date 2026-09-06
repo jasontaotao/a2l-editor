@@ -36,4 +36,14 @@ public sealed record A2lDocument(
             ? throw new InvalidOperationException($"Failed to parse A2L file: {path}")
             : parseResult.Value with { SourceEncoding = encodingWebName };
     }
+
+    /// <summary>v0.21 C2-1: 异步加载——读取不阻塞调用线程，解析走后台线程。</summary>
+    public static async Task<A2lDocument> LoadFromFileAsync(string path, CancellationToken ct = default)
+    {
+        var (text, encodingWebName) = await A2lTextFileReader.ReadTextAsync(path, ct).ConfigureAwait(false);
+        var parseResult = await Asap131Parser.ParseTextAsync(text, ct).ConfigureAwait(false);
+        return parseResult.Value is null
+            ? throw new InvalidOperationException($"Failed to parse A2L file: {path}")
+            : parseResult.Value with { SourceEncoding = encodingWebName };
+    }
 }

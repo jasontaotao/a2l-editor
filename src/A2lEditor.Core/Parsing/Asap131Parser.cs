@@ -56,6 +56,13 @@ public sealed class Asap131Parser
         return p.Parse();
     }
 
+    /// <summary>v0.21 C2-1: 解析在后台线程执行（CPU 密集），不阻塞调用线程。</summary>
+    public static Task<ParseResult<A2lDocument>> ParseTextAsync(string text, CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.Run(() => ParseText(text), ct);
+    }
+
     public static ParseResult<A2lDocument> ParseFile(string path)
     {
         // v0.21 B5: 统一编码入口（UtfUnknown 检测）。旧回退块是死代码 ——
