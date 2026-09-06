@@ -28,6 +28,10 @@ public partial class MainWindow : Window
         _debounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         _debounceTimer.Tick += OnDebounceTick;
         TextEditor.Editor.TextChanged += OnEditorTextChanged;
+        // v0.21 R1.3: forward ErrorListPanel double-click to the jump chain.
+        // Resolves ViewModel lazily: DataContext is assigned after the ctor
+        // (App.OnStartup uses an object initializer).
+        ErrorPanel.NavigateToLineRequested += line => ViewModel?.JumpToLineCommand.Execute(line);
         Closing += (s, e) => _debounceTimer.Stop();
     }
 
