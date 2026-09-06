@@ -68,7 +68,7 @@ public static class MergeApplyCommand
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"Merge error: {ex.Message}");
-                ctx.ExitCode = 1;
+                ctx.ExitCode = ExitCodes.Error;
             }
 
             return Task.CompletedTask;

@@ -27,6 +27,21 @@ public class DiffCommandTests
         exitCode.Should().Be(2, "missing file should exit 2");
     }
 
+    // v0.21 C2: 解析失败是操作性错误 → 2（此前与"有差异"共用 1，语义歧义）。
+    [Fact]
+    public async Task DiffCommand_ParseFailure_ExitsTwo()
+    {
+        var garbage = Path.GetTempFileName() + ".a2l";
+        const string garbageText = "/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n/begin MEASUREMENT X\n";
+        await File.WriteAllTextAsync(garbage, garbageText);
+        try
+        {
+            var exitCode = await InvokeDiff(garbage, MinimalPath);
+            exitCode.Should().Be(2, "parse failure is an operational error, not a finding");
+        }
+        finally { File.Delete(garbage); }
+    }
+
     [Fact]
     public async Task DiffCommand_OutputContainsBlockName()
     {

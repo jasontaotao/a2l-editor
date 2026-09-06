@@ -56,7 +56,7 @@ public static class SkeletonGenerateCommand
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"Error: {ex.Message}");
-                ctx.ExitCode = 1;
+                ctx.ExitCode = ExitCodes.Error;
             }
 
             return Task.CompletedTask;

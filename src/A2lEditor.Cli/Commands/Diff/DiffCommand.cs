@@ -52,7 +52,7 @@ public static class DiffCommand
             catch (Exception ex)
             {
                 Console.Error.WriteLine($"Parse error: {ex.Message}");
-                ctx.ExitCode = 1;
+                ctx.ExitCode = ExitCodes.Error;
                 return Task.CompletedTask;
             }
 
@@ -63,7 +63,7 @@ public static class DiffCommand
             // 输出
             WriteReport(report, brief, showUnchanged);
 
-            ctx.ExitCode = report.HasChanges ? 1 : 0;
+            ctx.ExitCode = report.HasChanges ? ExitCodes.Findings : ExitCodes.Success;
             return Task.CompletedTask;
         });
 

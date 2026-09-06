@@ -52,7 +52,7 @@ public static class ValidateCommand
                     ? string.Join("\n", result.Errors.Select(e => $"L{e.Line}: {e.Message}"))
                     : "Empty or invalid A2L document.";
                 Console.Error.WriteLine(msg);
-                context.ExitCode = 1;
+                context.ExitCode = ExitCodes.Error;
                 return Task.CompletedTask;
             }
 

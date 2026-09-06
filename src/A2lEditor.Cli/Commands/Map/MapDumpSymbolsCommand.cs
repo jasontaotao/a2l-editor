@@ -40,7 +40,7 @@ public static class MapDumpSymbolsCommand
             catch (InvalidMapException ex)
             {
                 Console.Error.WriteLine(ex.Message);
-                ctx.ExitCode = 1;
+                ctx.ExitCode = ExitCodes.Error;
             }
             return Task.CompletedTask;
         });

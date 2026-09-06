@@ -59,6 +59,21 @@ public class SkeletonCommandTests : IDisposable
         exitCode.Should().Be(2);
     }
 
+    // v0.21 C2: 解析/IO 异常（catch-all）是操作性错误 → 2（原为 1）。
+    [Fact]
+    public async Task SkeletonGenerate_CorruptExcel_ExitsTwo()
+    {
+        var garbage = System.IO.Path.GetTempFileName() + ".xlsx";
+        await File.WriteAllTextAsync(garbage, "not an excel file at all");
+        try
+        {
+            var exitCode = await InvokeSkeleton(new[]
+                { "skeleton", "generate", garbage, "--output", System.IO.Path.GetTempFileName() + ".a2l" });
+            exitCode.Should().Be(2, "unreadable input is an operational error");
+        }
+        finally { try { File.Delete(garbage); } catch (IOException) { } }
+    }
+
     [Fact]
     public async Task SkeletonExport_ExitsZero()
     {
