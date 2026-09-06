@@ -108,6 +108,8 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <TreeView Grid.Column="0" x:Name="ModuleTree"
+                      VirtualizingPanel.IsVirtualizing="True"
+                      VirtualizingPanel.VirtualizationMode="Recycling"
                       SelectedItemChanged="ModuleTree_SelectedItemChanged"/>
             <ctl:A2lTextEditor Grid.Column="1"
                                x:Name="TextEditor"

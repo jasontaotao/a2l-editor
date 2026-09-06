@@ -73,7 +73,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private void RebuildTree(MainWindowViewModel vm)
+    // v0.21 C2-3: 懒加载树——只急切构建模块级条目（各挂一个占位符让展开箭头可见）；
+    // MEASUREMENT/CHARACTERISTIC 子节点在首次展开时填充，大文件不再一次性建几万个 TreeViewItem。
+    internal void RebuildTree(MainWindowViewModel vm)
     {
         ModuleTree.Items.Clear();
         if (string.IsNullOrEmpty(vm.RawText)) return;
@@ -84,26 +86,34 @@ public partial class MainWindow : Window
             var moduleItem = new TreeViewItem
             {
                 Header = $"MODULE {module.Name} ({module.Measurements.Count + module.Characteristics.Count} signals)",
-                IsExpanded = true,
+                IsExpanded = false,
                 Tag = module
             };
-            foreach (var meas in module.Measurements)
-            {
-                moduleItem.Items.Add(new TreeViewItem
-                {
-                    Header = $"  MEASUREMENT {meas.Name}",
-                    Tag = meas
-                });
-            }
-            foreach (var ch in module.Characteristics)
-            {
-                moduleItem.Items.Add(new TreeViewItem
-                {
-                    Header = $"  CHARACTERISTIC {ch.Name}",
-                    Tag = ch
-                });
-            }
+            moduleItem.Items.Add(new TreeViewItem { Header = "…" });   // 占位符
+            moduleItem.Expanded += (_, _) => PopulateModuleChildren(moduleItem, module);
             ModuleTree.Items.Add(moduleItem);
+        }
+    }
+
+    private static void PopulateModuleChildren(TreeViewItem moduleItem, A2lModule module)
+    {
+        if (moduleItem.Items.Count > 1) return;   // 已填充
+        moduleItem.Items.Clear();
+        foreach (var meas in module.Measurements)
+        {
+            moduleItem.Items.Add(new TreeViewItem
+            {
+                Header = $"  MEASUREMENT {meas.Name}",
+                Tag = meas
+            });
+        }
+        foreach (var ch in module.Characteristics)
+        {
+            moduleItem.Items.Add(new TreeViewItem
+            {
+                Header = $"  CHARACTERISTIC {ch.Name}",
+                Tag = ch
+            });
         }
     }
 
