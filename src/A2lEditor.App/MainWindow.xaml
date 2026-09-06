@@ -71,7 +71,8 @@
                 <MenuItem Header="Zoom _Out" Command="NavigationCommands.DecreaseZoom" InputGestureText="Ctrl+-" />
                 <MenuItem Header="_Reset Zoom" Command="{x:Static local:AppCommands.ResetZoom}" InputGestureText="Ctrl+0" />
                 <Separator />
-                <MenuItem Header="Toggle _Tree" Name="ToggleTreeMenuItem" IsCheckable="True" />
+                <MenuItem Header="Toggle _Tree" Name="ToggleTreeMenuItem" IsCheckable="True"
+                          IsChecked="True" Click="OnToggleTree" />
             </MenuItem>
             <MenuItem Header="_Tools">
                 <MenuItem Header="_Validate" Command="{x:Static local:AppCommands.ValidateFile}" InputGestureText="F5" />
@@ -103,7 +104,7 @@
                             DataContext="{Binding ParseErrors}"/>
         <Grid>
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="280"/>
+                <ColumnDefinition Width="280" x:Name="TreeColumn"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <TreeView Grid.Column="0" x:Name="ModuleTree"

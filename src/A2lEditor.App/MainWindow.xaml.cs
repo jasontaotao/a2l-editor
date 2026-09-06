@@ -223,6 +223,10 @@ public partial class MainWindow : Window
     private void OnResetZoom(object sender, ExecutedRoutedEventArgs e)
         => TextEditor.Editor.FontSize = 12;
 
+    // v0.21 R2: Toggle Tree hides/shows the left tree column.
+    private void OnToggleTree(object sender, RoutedEventArgs e)
+        => TreeColumn.Width = new GridLength(ToggleTreeMenuItem.IsChecked == true ? 280 : 0);
+
     private void OnAbout(object sender, ExecutedRoutedEventArgs e)
         => MessageBox.Show("a2l-editor v0.20\n\nASAP2 (.a2l) GUI + CLI editor.\nhttps://github.com/jasontaotao/a2l-editor", "About");
 
