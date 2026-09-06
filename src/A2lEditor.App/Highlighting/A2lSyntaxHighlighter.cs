@@ -4,14 +4,38 @@ using ICSharpCode.AvalonEdit.Rendering;
 
 namespace A2lEditor.App.Highlighting;
 
+/// <summary>
+/// v0.21 C2-4: 分类计算在后台线程执行（大文本的 Classify 是 O(N)，逐键同步执行会冻 UI）。
+/// generation 守卫保证快速输入时只有最新一代结果落地；spans 更新后经 Dispatcher
+/// 回到 UI 线程触发 TextView.Redraw()。
+/// </summary>
 public sealed class A2lSyntaxHighlighter : DocumentColorizingTransformer
 {
     private IReadOnlyList<TokenSpan> _spans = Array.Empty<TokenSpan>();
+    private int _generation;
+    private Task _latestRefresh = Task.CompletedTask;
 
-    /// Invalidate the cached spans and trigger a re-colorization.
+    /// <summary>MainWindow 注入；新 spans 落地时用于触发重绘（可空——测试环境无需重绘）。</summary>
+    internal TextView? AttachedTextView { get; set; }
+
+    internal IReadOnlyList<TokenSpan> SpansForTests => _spans;
+
+    internal Task LatestRefreshForTests => _latestRefresh;
+
+    /// <summary>Schedule classification off the UI thread; returns immediately.</summary>
     public void Refresh(string text)
     {
-        _spans = TokenClassifier.Classify(text);
+        var gen = Interlocked.Increment(ref _generation);
+        _latestRefresh = Task.Run(() => TokenClassifier.Classify(text))
+            .ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully && Volatile.Read(ref _generation) == gen)
+                {
+                    _spans = t.Result;
+                    var tv = AttachedTextView;
+                    tv?.Dispatcher.BeginInvoke(() => tv.Redraw());
+                }
+            }, TaskContinuationOptions.ExecuteSynchronously);
     }
 
     protected override void ColorizeLine(DocumentLine line)

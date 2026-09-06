@@ -62,8 +62,11 @@ public partial class MainWindow : Window
                 TextEditor.HighlightLine(line);
             };
 
-            // Attach syntax highlighter.
-            _highlighter = new A2lSyntaxHighlighter();
+            // Attach syntax highlighter (classification runs off the UI thread, C2-4).
+            _highlighter = new A2lSyntaxHighlighter
+            {
+                AttachedTextView = TextEditor.Editor.TextArea.TextView
+            };
             TextEditor.Editor.TextArea.TextView.LineTransformers.Add(_highlighter);
             TextEditor.Editor.TextChanged += (_, _) =>
             {
