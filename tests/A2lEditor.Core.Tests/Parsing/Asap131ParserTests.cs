@@ -527,4 +527,74 @@ public class Asap131ParserTests
         result.Value!.Modules[0].Measurements[0].SourceLines.Start.Should().Be(6,
             "块注释行号漂移会让错误定位与树跳转全部指错行");
     }
+
+    // ==================== v0.21 B2: ECU_ADDRESS radix ====================
+
+    private const string DecimalAddressDoc =
+        "/begin PROJECT P \"c\"\n" +
+        "/begin MODULE M \"m\"\n" +
+        "/begin MEASUREMENT x \"d\" UBYTE CM 1 1 0 100 ECU_ADDRESS 6800\n" +
+        "/end MEASUREMENT\n" +
+        "/end MODULE\n" +
+        "/end PROJECT\n";
+
+    [Fact]
+    public void EcuAddress_DecimalWithoutPrefix_ParsesAsDecimal()
+    {
+        var result = Asap131Parser.ParseText(DecimalAddressDoc);
+
+        result.Value!.Modules[0].Measurements[0].EcuAddress.Should().Be(6800UL,
+            "无前缀的纯十进制地址不得按 hex 解析（v0.20 会得到 0x6800=26624）");
+    }
+
+    [Fact]
+    public void EcuAddress_ZeroXPrefix_ParsesAsHex()
+    {
+        var result = Asap131Parser.ParseText(DecimalAddressDoc.Replace("6800", "0x1A"));
+
+        result.Value!.Modules[0].Measurements[0].EcuAddress.Should().Be(26UL);
+    }
+
+    [Fact]
+    public void EcuAddress_LetterLeadingHex_ParsesAsHex()
+    {
+        // "F000" 以字母开头，词法器产出 Identifier token（v0.20 会静默跳过 → 地址 0）。
+        var result = Asap131Parser.ParseText(DecimalAddressDoc.Replace("6800", "F000"));
+
+        var meas = result.Value!.Modules[0].Measurements[0];
+        meas.EcuAddress.Should().Be(0xF000UL);
+        meas.EcuAddressText.Should().Be("F000");
+    }
+
+    [Fact]
+    public void EcuAddressText_PreservedAndWrittenBackVerbatim()
+    {
+        var doc = Asap131Parser.ParseText(DecimalAddressDoc).Value!;
+        doc.Modules[0].Measurements[0].EcuAddressText.Should().Be("6800");
+
+        doc = doc with { RawText = "" };  // 强制走语义 emit
+        var sw = new StringWriter();
+        new A2lDocumentWriter().WriteToString(doc, sw);
+
+        sw.ToString().Should().Contain("ECU_ADDRESS 6800",
+            "语义保存不得改写地址的原始书写形式");
+    }
+
+    [Fact]
+    public void Characteristic_DecimalAddress_ParsesAsDecimal()
+    {
+        const string text =
+            "/begin PROJECT P \"c\"\n" +
+            "/begin MODULE M \"m\"\n" +
+            "/begin CHARACTERISTIC c \"d\" VALUE RL 6800 0 100\n" +
+            "/end CHARACTERISTIC\n" +
+            "/end MODULE\n" +
+            "/end PROJECT\n";
+
+        var result = Asap131Parser.ParseText(text);
+
+        var ch = result.Value!.Modules[0].Characteristics[0];
+        ch.EcuAddress.Should().Be(6800UL);
+        ch.EcuAddressText.Should().Be("6800");
+    }
 }

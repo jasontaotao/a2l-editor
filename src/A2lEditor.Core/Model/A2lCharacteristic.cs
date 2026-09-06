@@ -16,4 +16,5 @@ public sealed record A2lCharacteristic(
     string UpperLimit,
     string? MaxDiff,
     string? Conversion,
-    LineRange SourceLines);
+    LineRange SourceLines,
+    string? EcuAddressText = null);

@@ -10,4 +10,5 @@ public sealed record A2lMeasurement(
     string LowerLimit,
     string UpperLimit,
     ulong EcuAddress,
-    LineRange SourceLines);
+    LineRange SourceLines,
+    string? EcuAddressText = null);

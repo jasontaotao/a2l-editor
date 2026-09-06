@@ -135,10 +135,11 @@ public sealed class A2lDocumentWriter
         sw.Write(m.LowerLimit);
         sw.Write(' ');
         sw.Write(m.UpperLimit);
-        if (m.EcuAddress != 0)
+        if (m.EcuAddress != 0 || !string.IsNullOrEmpty(m.EcuAddressText))
         {
-            sw.Write(" ECU_ADDRESS 0x");
-            sw.Write(m.EcuAddress.ToString("X"));
+            sw.Write(" ECU_ADDRESS ");
+            if (!string.IsNullOrEmpty(m.EcuAddressText)) sw.Write(m.EcuAddressText);
+            else { sw.Write("0x"); sw.Write(m.EcuAddress.ToString("X")); }
         }
         sw.WriteLine();
         sw.WriteLine("/end MEASUREMENT");
@@ -155,7 +156,8 @@ public sealed class A2lDocumentWriter
         sw.Write(' ');
         if (!string.IsNullOrEmpty(c.RecordLayout)) sw.Write(c.RecordLayout);
         sw.Write(' ');
-        if (c.EcuAddress != 0) sw.Write(c.EcuAddress.ToString("X"));
+        if (!string.IsNullOrEmpty(c.EcuAddressText)) sw.Write(c.EcuAddressText);
+        else if (c.EcuAddress != 0) sw.Write(c.EcuAddress.ToString("X"));
         sw.Write(' ');
         sw.Write(c.LowerLimit);
         sw.Write(' ');
@@ -175,7 +177,8 @@ public sealed class A2lDocumentWriter
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.RecordLayout)) sw.Write(a.RecordLayout);
         sw.Write(' ');
-        if (a.EcuAddress != 0) sw.Write(a.EcuAddress.ToString("X"));
+        if (!string.IsNullOrEmpty(a.EcuAddressText)) sw.Write(a.EcuAddressText);
+        else if (a.EcuAddress != 0) sw.Write(a.EcuAddress.ToString("X"));
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.InputQuantity)) sw.Write(a.InputQuantity);
         sw.Write(' ');
@@ -199,7 +202,8 @@ public sealed class A2lDocumentWriter
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.RecordLayout)) sw.Write(a.RecordLayout);
         sw.Write(' ');
-        if (a.EcuAddress != 0) sw.Write(a.EcuAddress.ToString("X"));
+        if (!string.IsNullOrEmpty(a.EcuAddressText)) sw.Write(a.EcuAddressText);
+        else if (a.EcuAddress != 0) sw.Write(a.EcuAddress.ToString("X"));
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.InputQuantity)) sw.Write(a.InputQuantity);
         sw.Write(' ');

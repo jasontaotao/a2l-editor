@@ -44,7 +44,8 @@ public sealed class MapAlignmentService : IMapAlignmentService
             {
                 if (symbolByName.TryGetValue(meas.Name, out var sym))
                 {
-                    newMeasurements.Add(meas with { EcuAddress = sym.Address });
+                    // v0.21 B2: 地址被覆盖后旧书写形式失真，清空走规范化 emit。
+                    newMeasurements.Add(meas with { EcuAddress = sym.Address, EcuAddressText = null });
                     updated++;
                 }
                 else

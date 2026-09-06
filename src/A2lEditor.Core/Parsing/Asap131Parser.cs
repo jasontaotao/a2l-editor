@@ -324,17 +324,23 @@ public sealed class Asap131Parser
         var upperLimit = ParseNumber();
 
         ulong ecuAddress = 0;
+        string? ecuAddressText = null;
         if (TryConsumeKeyword("ECU_ADDRESS"))
         {
-            ulong.TryParse(Current.Text.TrimStart('0', 'x', 'X'),
-                NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ecuAddress);
-            if (Current.Kind == TokenKind.Number) Consume();
+            // v0.21 B2: 无前缀 hex（如 F000）被词法器识别为 Identifier ——
+            // 全 hex 字符的 Identifier 也接受为地址。
+            if (Current.Kind == TokenKind.Number ||
+                (Current.Kind == TokenKind.Identifier && IsAllHexDigits(Current.Text)))
+            {
+                (ecuAddress, ecuAddressText) = ParseEcuAddress(Current.Text);
+                Consume();
+            }
         }
 
         TryConsumeKeyword("/end");
         return new A2lMeasurement(name, longId, dataType, compuMethod,
             resolution, accuracy, lowerLimit, upperLimit, ecuAddress,
-            new LineRange(startLine, Current.Line));
+            new LineRange(startLine, Current.Line), ecuAddressText);
     }
 
     private A2lCharacteristic ParseCharacteristic()
@@ -345,9 +351,9 @@ public sealed class Asap131Parser
         var type = Current.Kind == TokenKind.Identifier ? Consume().Text : "VALUE";
         var recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         ulong addr = 0;
-        if (Current.Kind == TokenKind.Number) ulong.TryParse(
-            Current.Text.TrimStart('0', 'x', 'X'),
-            NumberStyles.HexNumber, CultureInfo.InvariantCulture, out addr);
+        string? addrText = null;
+        if (Current.Kind == TokenKind.Number)
+            (addr, addrText) = ParseEcuAddress(Current.Text);
         if (Current.Kind == TokenKind.Number) Consume();
         var lo = ParseNumber();
         var hi = ParseNumber();
@@ -365,7 +371,7 @@ public sealed class Asap131Parser
         }
         TryConsumeKeyword("/end");
         return new A2lCharacteristic(name, longId, type, recordLayout, addr, lo, hi, maxDiff, conversion,
-            new LineRange(startLine, Current.Line));
+            new LineRange(startLine, Current.Line), addrText);
     }
 
     private A2lAxisPts ParseAxisPts()
@@ -375,9 +381,9 @@ public sealed class Asap131Parser
         string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
         var recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         ulong addr = 0;
+        string? addrText = null;
         if (Current.Kind == TokenKind.Number)
-            ulong.TryParse(Current.Text.TrimStart('0', 'x', 'X'),
-                NumberStyles.HexNumber, CultureInfo.InvariantCulture, out addr);
+            (addr, addrText) = ParseEcuAddress(Current.Text);
         if (Current.Kind == TokenKind.Number) Consume();
         var inputQty = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         var compuMethod = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
@@ -388,7 +394,7 @@ public sealed class Asap131Parser
         var hi = ParseNumber();
         TryConsumeKeyword("/end");
         return new A2lAxisPts(name, longId, recordLayout, addr, inputQty, compuMethod,
-            n, lo, hi, new LineRange(startLine, Current.Line));
+            n, lo, hi, new LineRange(startLine, Current.Line), addrText);
     }
 
     private A2lAxisPtsX ParseAxisPtsX()
@@ -398,12 +404,11 @@ public sealed class Asap131Parser
         string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
         string recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         ulong ecuAddress = 0;
+        string? ecuAddressText = null;
         if (Current.Kind == TokenKind.Number)
         {
-            // Mirror ParseMeasurement's ECU_ADDRESS hex-strip pattern (supports 0x1A-style addresses)
-            var txt = Current.Text.TrimStart('0', 'x', 'X');
-            ulong.TryParse(txt, System.Globalization.NumberStyles.HexNumber,
-                System.Globalization.CultureInfo.InvariantCulture, out ecuAddress);
+            // v0.21 B2: 按前缀解析并保留原文（与 ParseMeasurement 一致）
+            (ecuAddress, ecuAddressText) = ParseEcuAddress(Current.Text);
             Consume();
         }
         string inputQty = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
@@ -414,7 +419,7 @@ public sealed class Asap131Parser
         string upper = ParseNumber();
         TryConsumeKeyword("/end");
         return new A2lAxisPtsX(name, longId, recordLayout, ecuAddress, inputQty, compuMethod,
-            maxAxis, lower, upper, new LineRange(startLine, Current.Line));
+            maxAxis, lower, upper, new LineRange(startLine, Current.Line), ecuAddressText);
     }
 
     private A2lCompuMethod ParseCompuMethod()
@@ -612,6 +617,28 @@ public sealed class Asap131Parser
         if (Current.Kind == TokenKind.Number) return Consume().Text;
         return "0";
     }
+
+    // v0.21 B2: ECU_ADDRESS radix —— 0x 前缀 → hex；纯数字 → decimal；
+    // 含 a-f 字母 → plain hex（ASAP2 文件常无前缀写 hex）。
+    // 始终返回原文 token text，供 Writer 原样写回。
+    private static (ulong Value, string Text) ParseEcuAddress(string tokenText)
+    {
+        if (tokenText.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+        {
+            ulong.TryParse(tokenText.Substring(2), NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture, out var hex);
+            return (hex, tokenText);
+        }
+        if (ulong.TryParse(tokenText, NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out var dec))
+            return (dec, tokenText);
+        ulong.TryParse(tokenText, NumberStyles.HexNumber,
+            CultureInfo.InvariantCulture, out var plain);
+        return (plain, tokenText);
+    }
+
+    private static bool IsAllHexDigits(string s) =>
+        s.Length > 0 && s.All(Uri.IsHexDigit);
 
     private void ExpectNumber(out int value)
     {

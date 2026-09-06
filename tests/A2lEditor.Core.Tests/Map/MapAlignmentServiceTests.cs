@@ -103,6 +103,29 @@ public class MapAlignmentServiceTests
     }
 
     // ====================================================================
+    //  v0.21 B2: MAP 覆盖地址后，原始书写形式（EcuAddressText）已失真，
+    //  必须置 null 让 Writer 走规范化 0x emit，而不是写回旧文本。
+    // ====================================================================
+
+    [Fact]
+    public void ApplyAddresses_OverwrittenAddress_ClearsOriginalText()
+    {
+        var doc = Asap131Parser.ParseText(
+            "/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+            "/begin MEASUREMENT Battery_Voltage \"d\" UBYTE CM 1 1 0 100 ECU_ADDRESS 6800\n" +
+            "/end MEASUREMENT\n/end MODULE\n/end PROJECT\n").Value!;
+        var syms = new[] { new MapSymbol("Battery_Voltage", 0xABCD) };
+
+        var result = _sut.ApplyAddresses(doc, syms, new MapApplyOptions(false, false, null));
+        var sw = new System.IO.StringWriter();
+        new A2lDocumentWriter().WriteToString(result.NewDocument!, sw);
+
+        result.NewDocument!.Modules[0].Measurements[0].EcuAddressText.Should().BeNull(
+            "地址被 MAP 覆盖后旧书写形式已失真，必须置 null 走规范化 emit");
+        sw.ToString().Should().Contain("ECU_ADDRESS 0xABCD");
+    }
+
+    // ====================================================================
     //  MAP2 regression — when the source document was loaded from a real
     //  .a2l file it carries the full RawText. A2lDocumentWriter short-circuits
     //  on non-empty RawText (Asap131DocumentWriter L18-22) and emits the

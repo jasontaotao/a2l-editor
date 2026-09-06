@@ -10,4 +10,5 @@ public sealed record A2lAxisPtsX(
     int MaxAxisPoints,
     string LowerLimit,
     string UpperLimit,
-    LineRange SourceLines);
+    LineRange SourceLines,
+    string? EcuAddressText = null);
