@@ -47,14 +47,15 @@ The following functionality is implemented and covered by the current test suite
 - **交互式合并冲突解决** — `IA2lMergeService.Merge()` 新增可选 `acceptedChanges` 参数（`HashSet<string>`，键格式 `"BlockType:Name"`），仅应用用户接受的变更。WPF `DiffReportDialog` 的 "Save Merged..." 按钮改为先弹出 `MergeConflictDialog` 审查窗，显示所有 Modified/Added/Removed 变更列表，用户可逐个勾选跳过后执行合并。2 个 Core 测试 + 4 个 ChangeItem 测试覆盖。
 - **v0.21 — UI wiring fixes** — ErrorListPanel 数据绑定 + 双击跳转真正接通、View > Toggle Tree 实现列宽切换、File > New 全量重置编辑器状态并清空 undo 栈、移除死属性 `ErrorCount`。13 个新 UI 回归测试锁定。
 - **v0.21 Batch B — 数据正确性修复** — 未知 ASAP2 块（IF_DATA 等）语义编辑后原样保留、ECU_ADDRESS 按前缀解析（0x→hex / 纯数字→decimal）且写回保真、块注释/字符串转义/十六进制字面量的行列号漂移修复、Excel 导出→再导入保真（CHARACTERISTIC 的 DataType/Conversion 不再丢失）+ 非法输入行级报错、统一文件加载入口（UtfUnknown 检测，新增 `System.Text.Encoding.CodePages` 使 GB18030 正确解码，UTF-16/32 源文件按原编码写回）、重名模块/块 diff/merge 崩溃防护（按出现序配对）、合并冲突对话框统计全部块类型 + acceptedChanges 键补 module 命名空间（含 MOD_PAR 门控）。31+2 个新测试锁定。
+- **v0.21 Batch C — 架构债清理** — `A2lDocument.HasSemanticEdits` 显式不变量取代散落的 `RawText=""`（语义修改后原始文本保留）；CLI 退出码统一为 0=成功 / 1=有可上报发现（差异、校验问题、覆盖缺失）/ 2=操作错误（解析失败、IO、非法输入，`ExitCodes` 常量类）；Export to Excel 与 Apply MAP 从 code-behind/静态命令类下沉进 `MainWindowViewModel`（对话框全部走 `IDialogService`，新增 `SaveExcelFile`/`OpenMapFile`/`Confirm`）；Save/SaveAs 的 IO 异常经对话框上报不再崩进程；**Format 菜单实装**（解析后语义重排版，未知块逐字保真）；关闭时未保存提示；`A2lEditor.Reuse` 的仓库外链接源 vendor 进 `Legacy/`。18 个新测试锁定。
 
 ## Tests
 
-251 passing + 0 skip across 4 test projects:
+269 passing + 0 skip across 4 test projects:
 
-- `A2lEditor.Core.Tests` — 182 (v0.21 Batch B adds 31 data-correctness tests)
-- `A2lEditor.Cli.Tests` — 14
-- `A2lEditor.App.Tests` — 49 (v0.21: 13 UI-wiring regression tests + 2 merge-dialog tests)
+- `A2lEditor.Core.Tests` — 185 (v0.21 Batch B adds 31 data-correctness tests; Batch C adds HasSemanticEdits invariant tests)
+- `A2lEditor.Cli.Tests` — 17 (Batch C unifies exit codes 0/1/2)
+- `A2lEditor.App.Tests` — 61 (v0.21: 13 UI-wiring regression tests + merge-dialog/export/apply-map/format/close-prompt tests)
 - `A2lEditor.IntegrationTests` — 6
 
 ## Deferred to v1.0+
@@ -105,7 +106,7 @@ The hook invokes `scripts/verify-coverage.ps1` against the most recent `coverage
 dotnet run --project src/A2lEditor.Cli -- validate samples/BmsModel.a2l
 ```
 
-CLI validation uses exit code `0` for a valid file, `1` when parse or validation errors are present, and `2` when the file cannot be found or read.
+CLI exit codes (v0.21 C2 unified): `0` = success with nothing to report; `1` = operation succeeded with reportable findings (diff found differences, validate found Error-severity issues, map coverage has missing symbols); `2` = operational error (file missing, parse failure, I/O error, invalid input).
 
 ## Project layout
 

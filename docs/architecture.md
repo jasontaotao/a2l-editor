@@ -1,24 +1,43 @@
 # Architecture
 
-This document is a high-level pointer for the v0.1.1 implementation. The complete design and the Task 19 architecture details are in the [Plan v0.1.1](superpowers/plans/2026-07-16-a2l-editor-v0-1-1.md#task-19-readme-docs-tag--revised-honest-scope).
+High-level architecture of a2l-editor (updated for v0.21, including Batch A/B/C).
 
 ## Layers
 
-- `A2lEditor.Core` (`netstandard2.1`): parser, model, serializer, and validator.
-- `A2lEditor.App` (`net8.0-windows`): WPF GUI shell using AvalonEdit and CommunityToolkit.Mvvm.
-- `A2lEditor.Cli` (`net8.0`): CLI validation command.
+- `A2lEditor.Core` (`netstandard2.1`): ASAP2 lexer (`Asap131Lexer`), parser (`Asap131Parser`), model (`A2lDocument` + block records), serializer (`A2lDocumentWriter`), diff/merge services, MAP alignment service, Excel skeleton import/export, validator, unified file loading (`A2lTextFileReader` with UtfUnknown encoding detection).
+- `A2lEditor.Reuse` (`netstandard2.1`): MAP/ELF symbol table adapter (`MapSymbolTableAdapter` over vendored legacy sources in `Legacy/`, ELF reading via ELFSharp).
+- `A2lEditor.App` (`net8.0-windows`): WPF GUI shell — AvalonEdit editor, `MainWindowViewModel` (CommunityToolkit.Mvvm) owning all business logic (open/save/save-as/new/format/validate/export-to-excel/apply-map/recent files/close confirmation), dialogs behind `IDialogService`, WPF dialogs (`DiffReportDialog`, `MergeConflictDialog`, `ImportExcelDialog`) are pure View.
+- `A2lEditor.Cli` (`net8.0`): System.CommandLine CLI (see commands below).
+
+Dependency direction: `App` / `Cli` → `Core` → `Reuse`.
+
+## CLI commands
+
+- `validate <file>` — parse + semantic validation (JSON output via `--json`).
+- `diff compare <file1> <file2>` — structured diff of two .a2l files (`--brief`, `--unchanged`).
+- `merge apply <baseline> <modified>` — two-way merge with compared-wins strategy (`--dry-run`, `--output`).
+- `map dump-symbols|update|validate` — MAP/ELF symbol dump, address update (`--dry-run` default true, `--backup`, `--output`), coverage validation.
+- `skeleton generate|export` — Excel → A2L skeleton generation and A2L → Excel signal export.
+
+## Write-back invariant (v0.21)
+
+`A2lDocumentWriter` emits `RawText` verbatim unless `HasSemanticEdits` is set: a document loaded from file keeps its original text; services that mutate the model (`MapAlignmentService.ApplyAddresses`, `A2lMergeService`) mark `HasSemanticEdits = true`, which forces the semantic emit path while preserving `RawText` for reference.
+
+## CLI exit codes (v0.21 C2)
+
+`ExitCodes`: `0` = success with nothing to report; `1` = success with reportable findings (differences / validation issues / coverage gaps); `2` = operational error (missing file, parse failure, I/O, invalid input).
 
 ## Data flow
 
-- Open: file dialog -> Core parser -> ViewModel raw text and parsed tree.
-- Save: editor text -> Core parser/writer -> output file.
-- Validate: CLI path -> Core parser and validator -> exit code.
-
-The v0.1.1 GUI tree is populated on open. The deferred editor navigation, syntax highlighting, and other v0.2 interactions are not part of this release.
+- Open: file dialog (`IDialogService`) → `A2lDocument.LoadFromFile` (encoding detection + parse) → ViewModel raw text, parse errors, module summary; recent-files store updated.
+- Save/Save As: editor text → `Asap131Parser.ParseText` → (fatal errors block the save via dialog) → `A2lDocumentWriter.WriteToFile` (source-encoding aware; Unicode encodings written back as-is, others as UTF-8+BOM). IO errors surface through the dialog service.
+- Format: editor text → parse → semantic re-emit (unknown blocks preserved verbatim) → editor text updated, marked dirty.
+- Apply MAP: editor text → parse → `IMapAlignmentService` load/validate/apply → coverage confirm dialog → semantic emit back into the editor.
+- Close: `MainWindow.OnClosing` → `MainWindowViewModel.ConfirmClose()` → dirty documents require confirmation.
 
 ## Verification
 
-Run the complete solution test suite with:
+Run the complete solution test suite (269 tests, 0 skip) with:
 
 ```powershell
 dotnet test a2l-editor.sln --nologo
