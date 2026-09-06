@@ -127,4 +127,41 @@ public class A2lSkeletonServiceTests
 
         doc.TotalMeasurementCount.Should().Be(1);
     }
+
+    // ==================== v0.21 B4: 行级报错 ====================
+
+    [Fact]
+    public void Generate_InvalidAddress_ReportsRowNumber()
+    {
+        using var xlsx = new TempExcelFile(ws =>
+        {
+            ws.Cell(1, 1).Value = "Name";
+            ws.Cell(2, 1).Value = "ok_signal";
+            ws.Cell(2, 8).Value = "0x100";
+            ws.Cell(3, 1).Value = "bad_signal";
+            ws.Cell(3, 8).Value = "ZZZ";
+        });
+
+        var act = () => _sut.GenerateFromExcel(xlsx.Path);
+
+        var ex = act.Should().Throw<FormatException>().Which;
+        ex.Message.Should().Contain("row 3");
+        ex.Message.Should().Contain("ZZZ");
+    }
+
+    [Fact]
+    public void Generate_InvalidDataType_ReportsRowNumber_NotSilentDefault()
+    {
+        using var xlsx = new TempExcelFile(ws =>
+        {
+            ws.Cell(1, 1).Value = "Name";
+            ws.Cell(2, 1).Value = "s1";
+            ws.Cell(2, 4).Value = "UWORDB";   // 乱码类型，v0.20 静默回退 UBYTE
+        });
+
+        var act = () => _sut.GenerateFromExcel(xlsx.Path);
+
+        act.Should().Throw<FormatException>()
+            .Which.Message.Should().Contain("row 2");
+    }
 }

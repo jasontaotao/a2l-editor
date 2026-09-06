@@ -115,4 +115,51 @@ public class A2lExcelExporterTests
             if (File.Exists(xlsxPath)) File.Delete(xlsxPath);
         }
     }
+
+    // ==================== v0.21 B4: 导出→再导入保真 ====================
+
+    [Fact]
+    public void Export_Characteristic_DataTypeDerivedFromScalarRecordLayout()
+    {
+        var doc = DiffFixtures.DocWith(characteristics: new[]
+        {
+            new A2lCharacteristic("Gain", "d", "VALUE", "Scalar_ULONG", 0x2000, "0", "100", null, null, new LineRange(0, 0)),
+        });
+
+        var xlsxPath = Path.GetTempFileName() + ".xlsx";
+        try
+        {
+            new A2lExcelExporter().Export(doc, xlsxPath);
+            using var wb = new XLWorkbook(xlsxPath);
+            var ws = wb.Worksheets.First();
+
+            ws.Cell(2, 4).GetString().Should().Be("ULONG",
+                "RecordLayout 名 Scalar_ULONG 编码了数据类型，导出丢失会让再导入回退 UBYTE");
+            ws.Cell(2, 5).GetString().Should().Be("");
+        }
+        finally { if (File.Exists(xlsxPath)) File.Delete(xlsxPath); }
+    }
+
+    [Fact]
+    public void ExportImport_Characteristic_RoundTripsDataTypeAndConversion()
+    {
+        var original = DiffFixtures.DocWith(characteristics: new[]
+        {
+            new A2lCharacteristic("Gain", "d", "VALUE", "Scalar_ULONG", 0x2000, "0", "100", null, "CM_Gain", new LineRange(0, 0)),
+        });
+
+        var xlsxPath = Path.GetTempFileName() + ".xlsx";
+        try
+        {
+            new A2lExcelExporter().Export(original, xlsxPath);
+            var regenerated = new A2lSkeletonService().GenerateFromExcel(xlsxPath);
+
+            var ch = regenerated.Modules[0].Characteristics.Should().ContainSingle().Subject;
+            ch.RecordLayout.Should().Be("Scalar_ULONG",
+                "导出→再导入不得把 ULONG 篡改成 UBYTE（v0.20 缺陷）");
+            regenerated.Modules[0].CompuMethods.Should().Contain(cm => cm.Name == "CM_Gain",
+                "Conversion 列丢失会导致 COMPU_METHOD 存根缺失、引用悬空");
+        }
+        finally { if (File.Exists(xlsxPath)) File.Delete(xlsxPath); }
+    }
 }

@@ -65,8 +65,8 @@ public sealed class A2lSkeletonService : IA2lSkeletonService
             var resolution = GetCellString(row, 9, "0");
             var accuracy = GetCellString(row, 10, "0");
 
-            var dataType = ParseDataType(dataTypeStr);
-            var ecuAddress = ParseHexAddress(ecuAddrStr);
+            var dataType = ParseDataType(dataTypeStr, row.RowNumber());
+            var ecuAddress = ParseHexAddress(ecuAddrStr, row.RowNumber());
 
             if (!string.IsNullOrEmpty(compuMethod))
                 compuMethodNames.Add(compuMethod);
@@ -138,24 +138,22 @@ public sealed class A2lSkeletonService : IA2lSkeletonService
         return string.IsNullOrWhiteSpace(val) ? defaultValue : val.Trim();
     }
 
-    private static A2lDataType ParseDataType(string s)
+    // v0.21 B4: 非法输入不再静默回退 UBYTE —— 带行号抛 FormatException。
+    private static readonly string[] KnownDataTypes =
+    {
+        "UBYTE", "SBYTE", "UWORD", "SWORD", "ULONG", "SLONG", "FLOAT32_IEEE", "FLOAT64_IEEE",
+    };
+
+    private static A2lDataType ParseDataType(string s, int rowNumber)
     {
         if (string.IsNullOrEmpty(s)) return A2lDataType.UBYTE;
-        return s.Trim().ToUpperInvariant() switch
-        {
-            "UBYTE" => A2lDataType.UBYTE,
-            "SBYTE" => A2lDataType.SBYTE,
-            "UWORD" => A2lDataType.UWORD,
-            "SWORD" => A2lDataType.SWORD,
-            "ULONG" => A2lDataType.ULONG,
-            "SLONG" => A2lDataType.SLONG,
-            "FLOAT32_IEEE" => A2lDataType.FLOAT32_IEEE,
-            "FLOAT64_IEEE" => A2lDataType.FLOAT64_IEEE,
-            _ => A2lDataType.UBYTE,
-        };
+        var upper = s.Trim().ToUpperInvariant();
+        return KnownDataTypes.Contains(upper)
+            ? Enum.Parse<A2lDataType>(upper)
+            : throw new FormatException($"Unknown data type '{s}' at Excel row {rowNumber}.");
     }
 
-    private static ulong ParseHexAddress(string s)
+    private static ulong ParseHexAddress(string s, int rowNumber)
     {
         if (string.IsNullOrEmpty(s)) return 0;
         var clean = s.Trim().TrimStart('0', 'x', 'X');
@@ -163,7 +161,8 @@ public sealed class A2lSkeletonService : IA2lSkeletonService
             return 0; // "0x0" or "0"
         if (!ulong.TryParse(clean, NumberStyles.HexNumber,
                 CultureInfo.InvariantCulture, out var addr))
-            throw new FormatException($"Invalid hex address in Excel: '{s}' — expected 0x-prefixed hex.");
+            throw new FormatException(
+                $"Invalid hex address '{s}' at Excel row {rowNumber} — expected 0x-prefixed hex.");
         return addr;
     }
 

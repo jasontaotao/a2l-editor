@@ -64,8 +64,11 @@ public sealed class A2lExcelExporter
                 ws.Cell(row, 1).Value = c.Name;
                 ws.Cell(row, 2).Value = c.LongIdentifier;
                 ws.Cell(row, 3).Value = "CHARACTERISTIC";
-                ws.Cell(row, 4).Value = "";  // Characteristics 无 DataType
-                ws.Cell(row, 5).Value = "";  // Characteristics 无 CompuMethod
+                // v0.21 B4: RecordLayout 名（Scalar_ULONG）编码了数据类型 —— 导出为空
+                // 会让再导入回退 Scalar_UBYTE，篡改定义；Conversion 导出为空会丢
+                // COMPU_METHOD 引用。两者按生成端的列映射回写。
+                ws.Cell(row, 4).Value = DataTypeFromRecordLayout(c.RecordLayout);
+                ws.Cell(row, 5).Value = c.Conversion ?? "";
                 ws.Cell(row, 6).Value = c.LowerLimit;
                 ws.Cell(row, 7).Value = c.UpperLimit;
                 ws.Cell(row, 8).Value = $"0x{c.EcuAddress:X}";
@@ -80,4 +83,10 @@ public sealed class A2lExcelExporter
 
         workbook.SaveAs(outputPath);
     }
+
+    // "Scalar_ULONG" → "ULONG"；skeleton 生成端按 D 列重建 "Scalar_" + D 列。
+    private static string DataTypeFromRecordLayout(string recordLayout) =>
+        recordLayout.StartsWith("Scalar_", StringComparison.Ordinal)
+            ? recordLayout["Scalar_".Length..]
+            : "";
 }
