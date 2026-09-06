@@ -52,11 +52,11 @@ The following functionality is implemented and covered by the current test suite
 
 ## Tests
 
-292 passing + 0 skip across 4 test projects:
+296 passing + 0 skip across 4 test projects:
 
-- `A2lEditor.Core.Tests` — 200 (v0.21 Batch B adds 31 data-correctness tests; Batch C adds HasSemanticEdits invariant tests; Batch C2 adds async loading + three-way merge tests)
+- `A2lEditor.Core.Tests` — 203 (v0.21 Batch B adds 31 data-correctness tests; Batch C adds HasSemanticEdits invariant tests; Batch C2 adds async loading + three-way merge tests)
 - `A2lEditor.Cli.Tests` — 20 (Batch C unifies exit codes 0/1/2; C2 adds `merge threeway` tests)
-- `A2lEditor.App.Tests` — 66 (v0.21: 13 UI-wiring regression tests + merge-dialog/export/apply-map/format/close-prompt + async open tests)
+- `A2lEditor.App.Tests` — 67 (v0.21: 13 UI-wiring regression tests + merge-dialog/export/apply-map/format/close-prompt + async open/IO-error-dialog tests)
 - `A2lEditor.IntegrationTests` — 6
 
 ## Deferred to v1.0+
@@ -80,7 +80,7 @@ The following are intentionally not claimed as v0.20 functionality:
 # Build
 dotnet build a2l-editor.sln -c Release
 
-# Run all tests (292 PASS + 0 SKIP expected)
+# Run all tests (296 PASS + 0 SKIP expected)
 dotnet test a2l-editor.sln --nologo
 
 # Launch the WPF GUI

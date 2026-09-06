@@ -35,6 +35,15 @@ public class A2lAsyncLoadingTests
     }
 
     [Fact]
+    public async Task ReadTextAsync_CancelledToken_ThrowsOperationCanceled()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => A2lTextFileReader.ReadTextAsync(SamplePath(), cts.Token));
+    }
+
+    [Fact]
     public async Task ReadTextAsync_MatchesSyncResult()
     {
         var sync = A2lTextFileReader.ReadText(SamplePath());

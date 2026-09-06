@@ -149,7 +149,9 @@ public class MergeCommandTests
     {
         var text = File.ReadAllText(Path.Combine("samples", "minimal-diff.a2l"))
             .Replace("ECU_ADDRESS 0x1000", $"ECU_ADDRESS {address}");
-        var path = Path.GetTempFileName() + ".a2l";
+        var tmp = Path.GetTempFileName();
+        File.Delete(tmp);   // 避免 GetTempFileName 的零字节 .tmp 残留
+        var path = tmp + ".a2l";
         File.WriteAllText(path, text);
         return path;
     }

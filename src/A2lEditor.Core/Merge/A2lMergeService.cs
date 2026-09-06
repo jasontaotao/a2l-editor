@@ -334,7 +334,7 @@ public sealed class A2lMergeService : IA2lMergeService
 
         var mergedDoc = new A2lDocument(
             version, projectName, projectComment, headerComment, modCommon, mergedModules,
-            "", 0, HasSemanticEdits: true);
+            "", 0, HasSemanticEdits: true, UnknownBlocks: ours.UnknownBlocks);
 
         return new A2lThreeWayMergeResult(mergedDoc, conflicts);
     }

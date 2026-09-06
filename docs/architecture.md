@@ -30,7 +30,7 @@ Dependency direction: `App` / `Cli` → `Core` → `Reuse`.
 
 ## Data flow
 
-- Open: file dialog (`IDialogService`) → `A2lDocument.LoadFromFileAsync` (async encoding detection + parse, `CancellationToken`-aware) → ViewModel raw text, parse errors, module summary; recent-files store updated.
+- Open: file dialog (`IDialogService`) → `A2lTextFileReader.ReadTextAsync` (async charset detection + decode on background thread, `CancellationToken`-aware) + `Asap131Parser.ParseTextAsync` → ViewModel raw text, parse errors, module summary; recent-files store updated; IO failures surface via error dialog.
 - Save/Save As: editor text → `Asap131Parser.ParseText` → (fatal errors block the save via dialog) → `A2lDocumentWriter.WriteToFile` (source-encoding aware; Unicode encodings written back as-is, others as UTF-8+BOM). IO errors surface through the dialog service.
 - Format: editor text → parse → semantic re-emit (unknown blocks preserved verbatim) → editor text updated, marked dirty.
 - Apply MAP: editor text → parse → `IMapAlignmentService` load/validate/apply → coverage confirm dialog → semantic emit back into the editor.
@@ -39,7 +39,7 @@ Dependency direction: `App` / `Cli` → `Core` → `Reuse`.
 
 ## Verification
 
-Run the complete solution test suite (292 tests, 0 skip) with:
+Run the complete solution test suite (296 tests, 0 skip) with:
 
 ```powershell
 dotnet test a2l-editor.sln --nologo

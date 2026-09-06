@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
 using A2lEditor.Core.RecentFiles;
 using A2lEditor.Core.Serialization;
@@ -291,8 +292,20 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>v0.21 C2-2: 异步加载——读取/解析在后台线程，大文件不冻 UI；结果回贴调用上下文。</summary>
     private async Task LoadFromPathAsync(string path)
     {
-        var (text, encodingWebName) = await A2lTextFileReader.ReadTextAsync(path);
-        var result = await Asap131Parser.ParseTextAsync(text);
+        string text;
+        string encodingWebName;
+        ParseResult<A2lDocument> result;
+        try
+        {
+            (text, encodingWebName) = await A2lTextFileReader.ReadTextAsync(path);
+            result = await Asap131Parser.ParseTextAsync(text);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 评审修复 I-2：IO 异常不能被 AsyncRelayCommand 静默吞掉——经对话框上报。
+            _dialog.ShowError("Cannot open file", ex.Message);
+            return;
+        }
         var doc = result.Value is null
             ? null
             : result.Value with { SourceEncoding = encodingWebName };

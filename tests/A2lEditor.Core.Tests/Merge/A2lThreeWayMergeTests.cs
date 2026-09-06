@@ -209,5 +209,36 @@ public class A2lThreeWayMergeTests
             .Which.Measurements[0].EcuAddress.Should().Be(0x9000UL);
     }
 
+    // 回归锁定 2e5ebf8：三份文档各自独立构造集合实例（模拟从文件独立解析）。
+    // record 默认 Equals 对集合成员只比引用——无 DeepEquals 时此用例必然假冲突。
+    [Fact]
+    public void MergeThreeWay_BlockWithCollectionMembers_UnchangedOnBothSides_NoFalseConflict()
+    {
+        var ancestor = DiffFixtures.DocWith(groups: new[] { DiffFixtures.Group("G", refMeasurements: new[] { "V", "I" }) });
+        var ours = DiffFixtures.DocWith(groups: new[] { DiffFixtures.Group("G", refMeasurements: new[] { "V", "I" }) });
+        var theirs = DiffFixtures.DocWith(groups: new[] { DiffFixtures.Group("G", refMeasurements: new[] { "V", "I" }) });
+
+        var result = _sut.MergeThreeWay(ancestor, ours, theirs);
+
+        result.Conflicts.Should().BeEmpty();
+        result.MergedDocument.Modules[0].Groups.Should().ContainSingle(g => g.Name == "G")
+            .Which.RefMeasurements.Should().Equal("V", "I");
+    }
+
+    // v0.21 C2 评审修复：PROJECT 级 unknown blocks（IF_DATA 等）必须保留（B1 逐字保真不变量）。
+    [Fact]
+    public void MergeThreeWay_PreservesProjectLevelUnknownBlocks()
+    {
+        var unknown = new A2lUnknownBlock("IF_DATA",
+            "/begin IF_DATA X 1234 /end IF_DATA", new LineRange(0, 0));
+        var baseDoc = DiffFixtures.DocWith();
+        var ours = baseDoc with { UnknownBlocks = new[] { unknown } };
+
+        var result = _sut.MergeThreeWay(baseDoc, ours, baseDoc);
+
+        result.MergedDocument.UnknownBlockList.Should().ContainSingle()
+            .Which.RawText.Should().Be(unknown.RawText);
+    }
+
     private static A2lModule ModuleOf(A2lDocument doc) => doc.Modules[0];
 }

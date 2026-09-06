@@ -108,6 +108,27 @@ public partial class MainWindowViewModelTests
         vm.RecentFiles.Should().NotContain(e => e.FullPath == ghost);
     }
 
+    // v0.21 C2 评审修复 I-2：读取期 IO 异常必须经对话框上报，不能被 AsyncRelayCommand 静默吞掉。
+    [Fact]
+    public async Task OpenRecent_IoErrorWhileReading_ShowsErrorDialog()
+    {
+        var dialog = new Mock<IDialogService>();
+        var vm = new MainWindowViewModel(dialog.Object);
+        var path = Path.GetTempFileName() + ".a2l";
+        await File.WriteAllTextAsync(path, "ASAP2_VERSION  1 31\n/begin PROJECT P \"c\"\n/end PROJECT\n");
+        try
+        {
+            using (var locked = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                await vm.OpenRecentCommand.ExecuteAsync(path);
+            }
+
+            dialog.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+            vm.IsFileOpen.Should().BeFalse();
+        }
+        finally { File.Delete(path); }
+    }
+
     [Fact]
     public void JumpToLine_EmitsNavigateToLineRequested()
     {

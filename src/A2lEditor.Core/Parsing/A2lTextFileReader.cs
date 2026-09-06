@@ -17,12 +17,13 @@ public static class A2lTextFileReader
         return Decode(bytes);
     }
 
-    /// <summary>v0.21 C2-1: 异步读入（大文件不阻塞调用线程）；检测/解码逻辑与同步版共用。</summary>
+    /// <summary>v0.21 C2-1: 异步读入（检测/解码在后台线程——UtfUnknown 检测对大文件是 O(N)，
+    /// 不能在调用线程执行）；检测/解码逻辑与同步版共用。</summary>
     public static async Task<(string Text, string EncodingWebName)> ReadTextAsync(
         string path, CancellationToken ct = default)
     {
         var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
-        return Decode(bytes);
+        return await Task.Run(() => Decode(bytes), ct).ConfigureAwait(false);
     }
 
     private static (string Text, string EncodingWebName) Decode(byte[] bytes)

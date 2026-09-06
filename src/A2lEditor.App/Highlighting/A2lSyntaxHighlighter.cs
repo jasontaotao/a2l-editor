@@ -14,6 +14,7 @@ public sealed class A2lSyntaxHighlighter : DocumentColorizingTransformer
     private IReadOnlyList<TokenSpan> _spans = Array.Empty<TokenSpan>();
     private int _generation;
     private Task _latestRefresh = Task.CompletedTask;
+    private readonly object _landGate = new();   // 评审修复 I-1：check+write 原子化
 
     /// <summary>MainWindow 注入；新 spans 落地时用于触发重绘（可空——测试环境无需重绘）。</summary>
     internal TextView? AttachedTextView { get; set; }
@@ -29,11 +30,16 @@ public sealed class A2lSyntaxHighlighter : DocumentColorizingTransformer
         _latestRefresh = Task.Run(() => TokenClassifier.Classify(text))
             .ContinueWith(t =>
             {
-                if (t.IsCompletedSuccessfully && Volatile.Read(ref _generation) == gen)
+                if (!t.IsCompletedSuccessfully) return;   // 故障：保留旧 spans（Classify 内部已 catch）。
+                // generation 检查 + 赋值必须原子，否则旧代 continuation 可在两代间隙覆盖新代结果。
+                lock (_landGate)
                 {
-                    _spans = t.Result;
-                    var tv = AttachedTextView;
-                    tv?.Dispatcher.BeginInvoke(() => tv.Redraw());
+                    if (Volatile.Read(ref _generation) == gen)
+                    {
+                        _spans = t.Result;
+                        var tv = AttachedTextView;
+                        tv?.Dispatcher.BeginInvoke(() => tv.Redraw());
+                    }
                 }
             }, TaskContinuationOptions.ExecuteSynchronously);
     }
