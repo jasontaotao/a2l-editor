@@ -76,16 +76,18 @@ public sealed class Asap131Lexer
             }
             else if (c == '/' && _pos + 1 < _text.Length && _text[_pos + 1] == '*')
             {
-                // /* ... */ 注释
-                _pos += 2;
+                // /* ... */ 注释 — AdvanceChars 保持 _line/_col 精确（v0.21 B3）。
+                AdvanceChars(2);
                 int startLine = _line, startCol = _col;
-                Advance(Advance(0));
                 while (_pos + 1 < _text.Length &&
                        !(_text[_pos] == '*' && _text[_pos + 1] == '/'))
                 {
                     Advance(_text[_pos] == '\n');
                 }
-                if (_pos + 1 < _text.Length) { Advance(Advance(0)); }
+                if (_pos + 1 < _text.Length)
+                {
+                    AdvanceChars(2);
+                }
                 else
                 {
                     throw new InvalidOperationException(
@@ -128,7 +130,7 @@ public sealed class Asap131Lexer
             if (_text[_pos] == '\\' && _pos + 1 < _text.Length)
             {
                 sb.Append(_text[_pos + 1]);
-                Advance(Advance(0));
+                AdvanceChars(2);
             }
             else
             {
@@ -147,7 +149,7 @@ public sealed class Asap131Lexer
             (_text[_pos + 1] == 'x' || _text[_pos + 1] == 'X'))
         {
             sb.Append("0x");
-            Advance(Advance(0));
+            AdvanceChars(2);
             while (_pos < _text.Length && IsHexDigit(_text[_pos]))
             {
                 sb.Append(_text[_pos]); Advance(false);
@@ -199,5 +201,11 @@ public sealed class Asap131Lexer
         else { _col++; }
     }
 
-    private int Advance(int _) => _pos++; // overload helper
+    // v0.21 B3: 按字符数推进并跟踪换行。取代已删除的 Advance(int) 重载 ——
+    // 旧 "Advance(Advance(0))" 两次都解析到 int 重载，盲吃 2 字符且不记账。
+    private void AdvanceChars(int count)
+    {
+        for (int i = 0; i < count && _pos < _text.Length; i++)
+            Advance(_text[_pos] == '\n');
+    }
 }

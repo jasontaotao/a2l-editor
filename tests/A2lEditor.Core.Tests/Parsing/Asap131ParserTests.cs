@@ -512,4 +512,19 @@ public class Asap131ParserTests
         chars[1].MaxDiff.Should().BeNull();
         chars[1].Conversion.Should().BeNull();
     }
+
+    [Fact]
+    public void Measurement_AfterMultiLineBlockComment_HasCorrectSourceLine()
+    {
+        // 注释以 "/*\n" 开头触发 v0.20 盲吃缺陷 → Start 被少算 1 行（真实第 6 行）。
+        const string text = "/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+                            "/*\n   header\n   comment */\n" +
+                            "/begin MEASUREMENT x \"d\" UBYTE CM 1 1 0 100 /end MEASUREMENT\n" +
+                            "/end MODULE\n/end PROJECT\n";
+
+        var result = Asap131Parser.ParseText(text);
+
+        result.Value!.Modules[0].Measurements[0].SourceLines.Start.Should().Be(6,
+            "块注释行号漂移会让错误定位与树跳转全部指错行");
+    }
 }

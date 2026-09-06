@@ -60,4 +60,41 @@ public sealed class Asap131LexerTests
         tokens.Should().Contain(token => token.Kind == TokenKind.Keyword && token.Text == "/begin");
         tokens[^1].Kind.Should().Be(TokenKind.Eof);
     }
+
+    [Fact]
+    public void HexNumberMidLine_DoesNotDriftLineNumbers()
+    {
+        // v0.20 bug: 每个十六进制字面量的 "0x" 消费带 1 次虚假换行，
+        // 同一行后续 token 的 Line 被虚增。
+        var tokens = new Asap131Lexer("A 0x1A B").Tokenize();
+
+        tokens[2].Should().BeEquivalentTo(new Token(TokenKind.Identifier, "B", 1, 8));
+    }
+
+    [Fact]
+    public void BlockComment_NewlinesCountedExactly()
+    {
+        // 注释以 "/*\n" 开头 —— v0.20 的 Advance(Advance(0)) 盲吃 2 字符
+        // 不记账，紧跟 "/*" 的换行丢失 → PROJECT 被算到第 3 行（真实第 4 行）。
+        var tokens = new Asap131Lexer("/*\na\nb */\nPROJECT").Tokenize();
+
+        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.Keyword, "PROJECT", 4, 1));
+    }
+
+    [Fact]
+    public void BlockComment_SameLineNextToken_ColumnAccurate()
+    {
+        var tokens = new Asap131Lexer("/* hi */ PROJECT").Tokenize();
+
+        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.Keyword, "PROJECT", 1, 10));
+    }
+
+    [Fact]
+    public void StringEscape_KeepsLineAccurate()
+    {
+        // A2L 源文: "a\"b" X —— 转义引号不应产生虚假换行。
+        var tokens = new Asap131Lexer("\"a\\\"b\" X").Tokenize();
+
+        tokens[1].Should().BeEquivalentTo(new Token(TokenKind.Identifier, "X", 1, 8));
+    }
 }
