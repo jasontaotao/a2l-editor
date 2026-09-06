@@ -8,6 +8,7 @@ public static class MergeRootCommand
     {
         var cmd = new Command("merge", "A2L merge commands (v0.13)");
         cmd.Add(MergeApplyCommand.Create());
+        cmd.Add(MergeThreeWayCommand.Create());
         return cmd;
     }
 }
