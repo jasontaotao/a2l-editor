@@ -1,6 +1,6 @@
 # Architecture
 
-High-level architecture of a2l-editor (updated for v0.21, including Batch A/B/C).
+High-level architecture of a2l-editor (updated for v0.21, including Batch A/B/C and Batch C2).
 
 ## Layers
 
@@ -16,6 +16,7 @@ Dependency direction: `App` / `Cli` → `Core` → `Reuse`.
 - `validate <file>` — parse + semantic validation (JSON output via `--json`).
 - `diff compare <file1> <file2>` — structured diff of two .a2l files (`--brief`, `--unchanged`).
 - `merge apply <baseline> <modified>` — two-way merge with compared-wins strategy (`--dry-run`, `--output`).
+- `merge threeway <ancestor> <ours> <theirs>` — three-way merge with common ancestor; block-level granularity, conflicts resolve to ours and are listed on stderr (`--output`, default `<ours>_merged.a2l`). Exit codes: 0 no conflicts, 1 conflicts (result still written), 2 operational error.
 - `map dump-symbols|update|validate` — MAP/ELF symbol dump, address update (`--dry-run` default true, `--backup`, `--output`), coverage validation.
 - `skeleton generate|export` — Excel → A2L skeleton generation and A2L → Excel signal export.
 
@@ -29,15 +30,16 @@ Dependency direction: `App` / `Cli` → `Core` → `Reuse`.
 
 ## Data flow
 
-- Open: file dialog (`IDialogService`) → `A2lDocument.LoadFromFile` (encoding detection + parse) → ViewModel raw text, parse errors, module summary; recent-files store updated.
+- Open: file dialog (`IDialogService`) → `A2lDocument.LoadFromFileAsync` (async encoding detection + parse, `CancellationToken`-aware) → ViewModel raw text, parse errors, module summary; recent-files store updated.
 - Save/Save As: editor text → `Asap131Parser.ParseText` → (fatal errors block the save via dialog) → `A2lDocumentWriter.WriteToFile` (source-encoding aware; Unicode encodings written back as-is, others as UTF-8+BOM). IO errors surface through the dialog service.
 - Format: editor text → parse → semantic re-emit (unknown blocks preserved verbatim) → editor text updated, marked dirty.
 - Apply MAP: editor text → parse → `IMapAlignmentService` load/validate/apply → coverage confirm dialog → semantic emit back into the editor.
+- Merge (CLI): `merge threeway` → parse 3 files → `A2lMergeService.MergeThreeWay` (block-level structural comparison via deep equality; conflicts resolve to ours and are reported) → semantic emit; conflict presence drives exit code 1.
 - Close: `MainWindow.OnClosing` → `MainWindowViewModel.ConfirmClose()` → dirty documents require confirmation.
 
 ## Verification
 
-Run the complete solution test suite (269 tests, 0 skip) with:
+Run the complete solution test suite (292 tests, 0 skip) with:
 
 ```powershell
 dotnet test a2l-editor.sln --nologo
