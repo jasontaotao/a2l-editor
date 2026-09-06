@@ -3,6 +3,7 @@ using System.IO;
 using A2lEditor.Core.Parsing;
 using A2lEditor.Core.RecentFiles;
 using A2lEditor.Core.Serialization;
+using A2lEditor.Core.Skeleton;
 using A2lEditor.Core.Validation;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -158,6 +159,34 @@ public partial class MainWindowViewModel : ObservableObject
             ? "untitled.a2l"
             : Path.GetFileName(FilePath);
         return _dialog.SaveA2lFile(defaultName);
+    }
+
+    /// <summary>v0.21 C3: 导出信号表到 Excel（业务逻辑从 MainWindow code-behind 下沉）。</summary>
+    [RelayCommand]
+    private void ExportToExcel()
+    {
+        if (string.IsNullOrEmpty(RawText))
+        {
+            _dialog.ShowError("Export to Excel", "No document open. Open an .a2l file first.");
+            return;
+        }
+        var path = _dialog.SaveExcelFile("signals.xlsx");
+        if (path is null) return;
+        try
+        {
+            var parseResult = Asap131Parser.ParseText(RawText);
+            if (parseResult.HasFatalErrors || parseResult.Value is null)
+            {
+                _dialog.ShowError("Export to Excel", "Cannot export: document has parse errors.");
+                return;
+            }
+            new A2lExcelExporter().Export(parseResult.Value, path);
+            StatusMessage = $"Exported to: {Path.GetFileName(path)}";
+        }
+        catch (Exception ex)
+        {
+            _dialog.ShowError("Export to Excel", $"Export error: {ex.Message}");
+        }
     }
 
     private void LoadFromPath(string path)

@@ -174,4 +174,48 @@ public partial class MainWindowViewModelTests
 
         vm.ParseErrors.Should().BeEmpty();
     }
+
+    // ====================================================================
+    //  v0.21 C3: Export to Excel 下沉到 ViewModel
+    // ====================================================================
+
+    [Fact]
+    public void ExportToExcel_WritesFileAndReportsStatus()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        var tmp = Path.Combine(Path.GetTempPath(), $"a2l-export-{Guid.NewGuid():N}.xlsx");
+        mockDlg.Setup(d => d.OpenA2lFile()).Returns(Path.Combine(SamplesDir(), "BmsModel.a2l"));
+        mockDlg.Setup(d => d.SaveExcelFile("signals.xlsx")).Returns(tmp);
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        vm.OpenCommand.Execute(null);
+        try
+        {
+            vm.ExportToExcelCommand.Execute(null);
+            File.Exists(tmp).Should().BeTrue();
+            vm.StatusMessage.Should().Contain("Exported to:");
+        }
+        finally { if (File.Exists(tmp)) File.Delete(tmp); }
+    }
+
+    [Fact]
+    public void ExportToExcel_UserCancelsDialog_NoExportNoStatus()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.OpenA2lFile()).Returns(Path.Combine(SamplesDir(), "BmsModel.a2l"));
+        mockDlg.Setup(d => d.SaveExcelFile(It.IsAny<string>())).Returns((string?)null);
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        vm.OpenCommand.Execute(null);
+        vm.ExportToExcelCommand.Execute(null);
+        vm.StatusMessage.Should().NotContain("Exported to:");
+        mockDlg.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public void ExportToExcel_NoDocumentOpen_ShowsError()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        vm.ExportToExcelCommand.Execute(null);
+        mockDlg.Verify(d => d.ShowError("Export to Excel", It.IsAny<string>()), Times.Once);
+    }
 }

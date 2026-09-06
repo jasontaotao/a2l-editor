@@ -7,6 +7,10 @@ public interface IDialogService
     string? OpenA2lFile();
     string? SaveA2lFile(string defaultName);
     void ShowError(string title, string message);
+
+    // v0.21 C3: 对话框统一走服务——Export/Apply MAP/关闭提示共用
+    string? SaveExcelFile(string defaultName);
+    bool Confirm(string title, string message);
 }
 
 public sealed class WpfDialogService : IDialogService
@@ -32,4 +36,18 @@ public sealed class WpfDialogService : IDialogService
 
     public void ShowError(string title, string message) =>
         MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Error);
+
+    public string? SaveExcelFile(string defaultName)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            FileName = defaultName,
+            Filter = "Excel files|*.xlsx|All files|*.*"
+        };
+        return dlg.ShowDialog() == true ? dlg.FileName : null;
+    }
+
+    public bool Confirm(string title, string message) =>
+        MessageBox.Show(message, title, MessageBoxButton.OKCancel, MessageBoxImage.Question)
+            == MessageBoxResult.OK;
 }
