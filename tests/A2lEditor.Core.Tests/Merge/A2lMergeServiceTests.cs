@@ -153,11 +153,11 @@ public class A2lMergeServiceTests
             measurements: new[] { DiffFixtures.Meas("V", ecuAddress: 0x2000), DiffFixtures.Meas("I", ecuAddress: 0x3000) },
             characteristics: new[] { DiffFixtures.Char("C1"), DiffFixtures.Char("C2") });
 
-        // 只接受 MEASUREMENT V 和 CHARACTERISTIC C2
+        // 只接受 MEASUREMENT V 和 CHARACTERISTIC C2（v0.21 B7: 键带 module 命名空间）
         var accepted = new HashSet<string>(StringComparer.Ordinal)
         {
-            "MEASUREMENT:V",
-            "CHARACTERISTIC:C2",
+            "TestModule:MEASUREMENT:V",
+            "TestModule:CHARACTERISTIC:C2",
         };
 
         var result = _sut.Merge(baseline, modified, acceptedChanges: accepted);
@@ -192,5 +192,53 @@ public class A2lMergeServiceTests
         // 不应应用任何修改
         result.AppliedCount.Should().Be(0);
         result.MergedDocument!.Modules[0].Measurements[0].EcuAddress.Should().Be(0x1000);
+    }
+
+    // ========================================================
+    // v0.21 B7: module 命名空间键 + MOD_PAR 门控
+    // ========================================================
+
+    private static A2lDocument TwoNamedModulesDoc(
+        string modAName, ulong addrA, string modBName, ulong addrB)
+    {
+        var moduleA = DiffFixtures.DocWith().Modules[0] with
+        {
+            Name = modAName,
+            Measurements = new[] { DiffFixtures.Meas("V", ecuAddress: addrA) },
+        };
+        var moduleB = DiffFixtures.DocWith().Modules[0] with
+        {
+            Name = modBName,
+            Measurements = new[] { DiffFixtures.Meas("V", ecuAddress: addrB) },
+        };
+        return DiffFixtures.DocWith() with { Modules = new[] { moduleA, moduleB } };
+    }
+
+    [Fact]
+    public void Merge_AcceptedChanges_ModuleScoped_OnlyAppliesToNamedModule()
+    {
+        var baseline = TwoNamedModulesDoc("A", 0x1000, "B", 0x1000);
+        var modified = TwoNamedModulesDoc("A", 0x2000, "B", 0x3000);
+        var accepted = new HashSet<string>(StringComparer.Ordinal) { "A:MEASUREMENT:V" };
+
+        var result = _sut.Merge(baseline, modified, acceptedChanges: accepted);
+
+        result.MergedDocument!.Modules.First(m => m.Name == "A").Measurements[0].EcuAddress
+            .Should().Be(0x2000, "被接受的模块 A 变更生效");
+        result.MergedDocument!.Modules.First(m => m.Name == "B").Measurements[0].EcuAddress
+            .Should().Be(0x1000, "未接受的模块 B 同名变更不得被株连（v0.20 无命名空间会株连）");
+    }
+
+    [Fact]
+    public void Merge_ModPar_Rejected_KeepsBaseline()
+    {
+        var baseline = DiffFixtures.DocWith(modPar: "old par");
+        var modified = DiffFixtures.DocWith(modPar: "new par");
+        var accepted = new HashSet<string>(StringComparer.Ordinal); // 空 = 全部拒绝
+
+        var result = _sut.Merge(baseline, modified, acceptedChanges: accepted);
+
+        result.MergedDocument!.Modules[0].ModPar.Should().Be("old par",
+            "MOD_PAR 也受 acceptedChanges 门控（v0.20 无条件 compared-wins）");
     }
 }

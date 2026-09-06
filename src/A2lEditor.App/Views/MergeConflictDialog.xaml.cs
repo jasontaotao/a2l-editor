@@ -52,13 +52,13 @@ public partial class MergeConflictDialog : Window
             AddBlockDiffs(mod.ModuleName, mod.UserRightsDiffs);
             AddBlockDiffs(mod.ModuleName, mod.VersionInfoDiffs);
 
-            // MOD_PAR
+            // MOD_PAR（v0.21 B7: 键带 module 命名空间）
             if (mod.ModParChange is not null)
             {
                 _items.Add(new ChangeItem
                 {
                     Module = mod.ModuleName,
-                    ChangeKey = $"MOD_PAR:{mod.ModuleName}",
+                    ChangeKey = $"{mod.ModuleName}:MOD_PAR",
                     Title = $"MOD_PAR ({mod.ModuleName})",
                     KindLabel = "MODIFIED",
                     Details = $"{mod.ModParChange.OldValue} → {mod.ModParChange.NewValue}",
@@ -98,10 +98,11 @@ public partial class MergeConflictDialog : Window
             // Removed 和 Added 以外的变更默认选中
             var isAccepted = diff.Kind != DiffKind.Removed;
 
+            // v0.21 B7: 键带 module 命名空间 —— 不同模块的同名块互不株连。
             _items.Add(new ChangeItem
             {
                 Module = moduleName,
-                ChangeKey = $"{diff.BlockType}:{diff.BlockName}",
+                ChangeKey = $"{moduleName}:{diff.BlockType}:{diff.BlockName}",
                 Title = $"{diff.BlockType} {diff.BlockName}",
                 KindLabel = diff.Kind switch
                 {
@@ -119,9 +120,38 @@ public partial class MergeConflictDialog : Window
     private static void CountChanges(ModuleDiff mod,
         out int added, out int removed, out int modified)
     {
-        added = CountKind(mod.MeasurementDiffs, DiffKind.Added);
-        removed = CountKind(mod.MeasurementDiffs, DiffKind.Removed);
-        modified = CountKind(mod.MeasurementDiffs, DiffKind.Modified);
+        // v0.21 B7: 统计全部 10 类块 —— 只看 Measurement 会让其它块类型
+        // 变更的模块在 LoadReport 里被 continue 整体跳过。
+        added = CountKind(mod.MeasurementDiffs, DiffKind.Added)
+              + CountKind(mod.CharacteristicDiffs, DiffKind.Added)
+              + CountKind(mod.AxisPtsDiffs, DiffKind.Added)
+              + CountKind(mod.AxisPtsXDiffs, DiffKind.Added)
+              + CountKind(mod.CompuMethodDiffs, DiffKind.Added)
+              + CountKind(mod.RecordLayoutDiffs, DiffKind.Added)
+              + CountKind(mod.GroupDiffs, DiffKind.Added)
+              + CountKind(mod.AxisDescrDiffs, DiffKind.Added)
+              + CountKind(mod.UserRightsDiffs, DiffKind.Added)
+              + CountKind(mod.VersionInfoDiffs, DiffKind.Added);
+        removed = CountKind(mod.MeasurementDiffs, DiffKind.Removed)
+                + CountKind(mod.CharacteristicDiffs, DiffKind.Removed)
+                + CountKind(mod.AxisPtsDiffs, DiffKind.Removed)
+                + CountKind(mod.AxisPtsXDiffs, DiffKind.Removed)
+                + CountKind(mod.CompuMethodDiffs, DiffKind.Removed)
+                + CountKind(mod.RecordLayoutDiffs, DiffKind.Removed)
+                + CountKind(mod.GroupDiffs, DiffKind.Removed)
+                + CountKind(mod.AxisDescrDiffs, DiffKind.Removed)
+                + CountKind(mod.UserRightsDiffs, DiffKind.Removed)
+                + CountKind(mod.VersionInfoDiffs, DiffKind.Removed);
+        modified = CountKind(mod.MeasurementDiffs, DiffKind.Modified)
+                 + CountKind(mod.CharacteristicDiffs, DiffKind.Modified)
+                 + CountKind(mod.AxisPtsDiffs, DiffKind.Modified)
+                 + CountKind(mod.AxisPtsXDiffs, DiffKind.Modified)
+                 + CountKind(mod.CompuMethodDiffs, DiffKind.Modified)
+                 + CountKind(mod.RecordLayoutDiffs, DiffKind.Modified)
+                 + CountKind(mod.GroupDiffs, DiffKind.Modified)
+                 + CountKind(mod.AxisDescrDiffs, DiffKind.Modified)
+                 + CountKind(mod.UserRightsDiffs, DiffKind.Modified)
+                 + CountKind(mod.VersionInfoDiffs, DiffKind.Modified);
     }
 
     private static int CountKind(IReadOnlyList<BlockDiff> diffs, DiffKind kind) =>

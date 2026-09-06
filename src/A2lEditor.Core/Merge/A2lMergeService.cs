@@ -99,49 +99,51 @@ public sealed class A2lMergeService : IA2lMergeService
 
         var mergedMeas = MergeBlocks(
             baseline.Measurements, modified.Measurements,
-            modDiff.MeasurementDiffs, m => m.Name, "MEASUREMENT", messages, ref applied, ref skipped, acceptedChanges);
+            modDiff.MeasurementDiffs, m => m.Name, "MEASUREMENT", baseline.Name, messages, ref applied, ref skipped, acceptedChanges);
 
         var mergedChars = MergeBlocks(
             baseline.Characteristics, modified.Characteristics,
-            modDiff.CharacteristicDiffs, c => c.Name, "CHARACTERISTIC", messages, ref applied, ref skipped, acceptedChanges);
+            modDiff.CharacteristicDiffs, c => c.Name, "CHARACTERISTIC", baseline.Name, messages, ref applied, ref skipped, acceptedChanges);
 
         var mergedAxisPts = MergeBlocks(
             baseline.AxisPts, modified.AxisPts,
-            modDiff.AxisPtsDiffs, a => a.Name, "AXIS_PTS", messages, ref applied, ref skipped, acceptedChanges);
+            modDiff.AxisPtsDiffs, a => a.Name, "AXIS_PTS", baseline.Name, messages, ref applied, ref skipped, acceptedChanges);
 
         var mergedAxisPtsX = MergeBlocks(
             baseline.AxisPtsX, modified.AxisPtsX,
-            modDiff.AxisPtsXDiffs, a => a.Name, "AXIS_PTS_X", messages, ref applied, ref skipped, acceptedChanges);
+            modDiff.AxisPtsXDiffs, a => a.Name, "AXIS_PTS_X", baseline.Name, messages, ref applied, ref skipped, acceptedChanges);
 
         var mergedCompu = MergeBlocks(
             baseline.CompuMethods, modified.CompuMethods,
-            modDiff.CompuMethodDiffs, c => c.Name, "COMPU_METHOD", messages, ref applied, ref skipped, acceptedChanges);
+            modDiff.CompuMethodDiffs, c => c.Name, "COMPU_METHOD", baseline.Name, messages, ref applied, ref skipped, acceptedChanges);
 
         var mergedLayouts = MergeBlocks(
             baseline.RecordLayouts, modified.RecordLayouts,
-            modDiff.RecordLayoutDiffs, r => r.Name, "RECORD_LAYOUT", messages, ref applied, ref skipped, acceptedChanges);
+            modDiff.RecordLayoutDiffs, r => r.Name, "RECORD_LAYOUT", baseline.Name, messages, ref applied, ref skipped, acceptedChanges);
 
         var mergedGroups = MergeBlocks(
             baseline.Groups, modified.Groups,
-            modDiff.GroupDiffs, g => g.Name, "GROUP", messages, ref applied, ref skipped, acceptedChanges);
+            modDiff.GroupDiffs, g => g.Name, "GROUP", baseline.Name, messages, ref applied, ref skipped, acceptedChanges);
 
         // AXIS_DESCR — 按 Attribute 匹配
         var mergedAxisDescr = MergeBlocks(
             baseline.AxisDescr, modified.AxisDescr,
-            modDiff.AxisDescrDiffs, ad => ad.Attribute, "AXIS_DESCR", messages, ref applied, ref skipped, acceptedChanges);
+            modDiff.AxisDescrDiffs, ad => ad.Attribute, "AXIS_DESCR", baseline.Name, messages, ref applied, ref skipped, acceptedChanges);
 
         var mergedRights = MergeBlocks(
             baseline.UserRights, modified.UserRights,
-            modDiff.UserRightsDiffs, u => u.UserId, "USER_RIGHTS", messages, ref applied, ref skipped, acceptedChanges);
+            modDiff.UserRightsDiffs, u => u.UserId, "USER_RIGHTS", baseline.Name, messages, ref applied, ref skipped, acceptedChanges);
 
         var mergedVersions = MergeBlocks(
             baseline.VersionInfo, modified.VersionInfo,
-            modDiff.VersionInfoDiffs, v => $"{v.Vendor}:{v.VersionNo}", "VERSION", messages, ref applied, ref skipped, acceptedChanges);
+            modDiff.VersionInfoDiffs, v => $"{v.Vendor}:{v.VersionNo}", "VERSION", baseline.Name, messages, ref applied, ref skipped, acceptedChanges);
 
-        // MOD_PAR — compared wins
+        // MOD_PAR — compared wins（v0.21 B7: 亦受 acceptedChanges 门控，
+        // 对话框以 "{module}:MOD_PAR" 键列出该项）
         string? mergedModPar = modDiff.ModParChange is not null
-            ? modified.ModPar  // compared wins
-            : baseline.ModPar;
+            && (acceptedChanges is null || acceptedChanges.Contains($"{baseline.Name}:MOD_PAR"))
+                ? modified.ModPar
+                : baseline.ModPar;
 
         // 如果完全无变化，返回原始 baseline（避免不必要的副本和集合引用差异）
         if (applied == 0 && skipped == 0)
@@ -172,13 +174,14 @@ public sealed class A2lMergeService : IA2lMergeService
     private static List<T> MergeBlocks<T>(
         IReadOnlyList<T> baseline, IReadOnlyList<T> modified,
         IReadOnlyList<BlockDiff> diffs,
-        Func<T, string> keySelector, string blockType,
+        Func<T, string> keySelector, string blockType, string moduleName,
         List<string> messages, ref int applied, ref int skipped,
         HashSet<string>? acceptedChanges = null)
     {
         var diffByName = diffs.ToDictionary(d => d.BlockName, StringComparer.Ordinal);
-        var modifiedByKey = modified.ToDictionary(keySelector, StringComparer.Ordinal);
-        var baselineByKey = baseline.ToDictionary(keySelector, StringComparer.Ordinal);
+        // v0.21 B6 连带：重名不崩 —— 首现匹配。
+        var modifiedByKey = GroupFirstByKey(modified, keySelector);
+        var baselineByKey = GroupFirstByKey(baseline, keySelector);
         var accepted = acceptedChanges; // capture for closure
         var result = new List<T>(baseline.Count + diffs.Count(d => d.Kind == DiffKind.Added));
 
@@ -188,7 +191,7 @@ public sealed class A2lMergeService : IA2lMergeService
             var name = keySelector(item);
             if (diffByName.TryGetValue(name, out var diff) && diff.Kind == DiffKind.Modified
                 && modifiedByKey.TryGetValue(name, out var m)
-                && (accepted is null || accepted.Contains($"{blockType}:{name}")))
+                && (accepted is null || accepted.Contains($"{moduleName}:{blockType}:{name}")))
             {
                 result.Add(m);
                 applied++;
@@ -205,7 +208,7 @@ public sealed class A2lMergeService : IA2lMergeService
         {
             var name = keySelector(item);
             if (!baselineByKey.ContainsKey(name)
-                && (accepted is null || accepted.Contains($"{blockType}:{name}")))
+                && (accepted is null || accepted.Contains($"{moduleName}:{blockType}:{name}")))
             {
                 result.Add(item);
                 applied++;
@@ -214,6 +217,18 @@ public sealed class A2lMergeService : IA2lMergeService
         }
 
         return result;
+    }
+
+    private static Dictionary<string, T> GroupFirstByKey<T>(
+        IReadOnlyList<T> items, Func<T, string> keySelector)
+    {
+        var dict = new Dictionary<string, T>(StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            var key = keySelector(item);
+            if (!dict.ContainsKey(key)) dict[key] = item;
+        }
+        return dict;
     }
 
     /// <summary>按索引合并（AXIS_DESCR）。</summary>
