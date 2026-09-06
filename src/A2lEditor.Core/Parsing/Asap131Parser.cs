@@ -58,21 +58,14 @@ public sealed class Asap131Parser
 
     public static ParseResult<A2lDocument> ParseFile(string path)
     {
-        var bytes = File.ReadAllBytes(path);
-        // 简化处理：尝试 UTF-8，如果失败回退到 GB18030
-        string text;
-        try
-        {
-            text = Encoding.UTF8.GetString(bytes);
-            // 验证是否为有效 UTF-8（无双字节无效）
-            var _ = Encoding.UTF8.GetEncoder();
-            text = File.ReadAllText(path, Encoding.UTF8);
-        }
-        catch
-        {
-            text = File.ReadAllText(path, Encoding.GetEncoding("GB18030"));
-        }
-        return ParseText(text);
+        // v0.21 B5: 统一编码入口（UtfUnknown 检测）。旧回退块是死代码 ——
+        // Encoding.UTF8.GetString 对非法字节从不抛出（替换为 U+FFFD），
+        // 且 GetEncoding("GB18030") 在无 CodePages provider 的 .NET 上会抛异常。
+        var (text, encodingWebName) = A2lTextFileReader.ReadText(path);
+        var parseResult = ParseText(text);
+        return parseResult.Value is null
+            ? parseResult
+            : parseResult with { Value = parseResult.Value with { SourceEncoding = encodingWebName } };
     }
 
     private ParseResult<A2lDocument> Parse()

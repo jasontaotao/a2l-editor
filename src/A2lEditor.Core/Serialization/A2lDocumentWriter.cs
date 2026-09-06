@@ -8,8 +8,25 @@ public sealed class A2lDocumentWriter
 {
     public void WriteToFile(A2lDocument doc, string path)
     {
-        using var sw = new StreamWriter(path, append: false, Encoding.UTF8);
+        // v0.21 B5: 按源文件编码写回（标准编码可解析时）。CodePages-only
+        // 编码（如 GB18030）无 provider 不可解析 → 回退 UTF-8，字符零丢失。
+        using var sw = new StreamWriter(path, append: false, ResolveEncoding(doc.SourceEncoding));
         WriteToString(doc, sw);
+    }
+
+    // v0.21 B5 写回策略：仅对 Unicode 系编码做原编码写回（保真收益明确——
+    // UTF-16/32 源文件不再被转成 UTF-8）。其余编码（含被 UtfUnknown 对纯 ASCII
+    // 文件误检出的 gb18030）统一 UTF-8+BOM：字符零丢失，且与 v0.20 行为兼容。
+    private static Encoding ResolveEncoding(string? sourceEncoding)
+    {
+        if (string.IsNullOrEmpty(sourceEncoding) ||
+            sourceEncoding.Equals("utf-8", StringComparison.OrdinalIgnoreCase) ||
+            sourceEncoding.Equals("utf8", StringComparison.OrdinalIgnoreCase) ||
+            !sourceEncoding.StartsWith("utf-", StringComparison.OrdinalIgnoreCase))
+            return Encoding.UTF8;
+        A2lEditor.Core.Parsing.CodePagesEncodingSupport.EnsureRegistered();
+        try { return Encoding.GetEncoding(sourceEncoding); }
+        catch (ArgumentException) { return Encoding.UTF8; }
     }
 
     public void WriteToString(A2lDocument doc, TextWriter sw)
