@@ -8,8 +8,9 @@ public interface IDialogService
     string? SaveA2lFile(string defaultName);
     void ShowError(string title, string message);
 
-    // v0.21 C3: 对话框统一走服务——Export/Apply MAP/关闭提示共用
+    // v0.21 C3/C4: 对话框统一走服务——Export/Apply MAP/关闭提示共用
     string? SaveExcelFile(string defaultName);
+    string? OpenMapFile();
     bool Confirm(string title, string message);
 }
 
@@ -43,6 +44,16 @@ public sealed class WpfDialogService : IDialogService
         {
             FileName = defaultName,
             Filter = "Excel files|*.xlsx|All files|*.*"
+        };
+        return dlg.ShowDialog() == true ? dlg.FileName : null;
+    }
+
+    public string? OpenMapFile()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Filter = "MAP or ELF files|*.map;*.elf|All files|*.*",
+            Title = "Select MAP or ELF file"
         };
         return dlg.ShowDialog() == true ? dlg.FileName : null;
     }

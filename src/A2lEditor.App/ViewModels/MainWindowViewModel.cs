@@ -3,8 +3,10 @@ using System.IO;
 using A2lEditor.Core.Parsing;
 using A2lEditor.Core.RecentFiles;
 using A2lEditor.Core.Serialization;
+using A2lEditor.Core.Services;
 using A2lEditor.Core.Skeleton;
 using A2lEditor.Core.Validation;
+using A2lEditor.Reuse;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -14,6 +16,7 @@ public partial class MainWindowViewModel : ObservableObject
 {
     private readonly IDialogService _dialog;
     private readonly RecentFilesStore _recentStore;
+    private readonly IMapAlignmentService _mapService;
 
     [ObservableProperty] private string _filePath = "";
     [ObservableProperty] private string _title = "a2l-editor — (no file)";
@@ -31,12 +34,18 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>True when a file path is set (used to gate Save As / file-scoped commands).</summary>
     public bool IsFileOpen => !string.IsNullOrEmpty(FilePath);
 
-    public MainWindowViewModel(IDialogService dialog) : this(dialog, new RecentFilesStore()) { }
+    public MainWindowViewModel(IDialogService dialog)
+        : this(dialog, new MapAlignmentService(new MapSymbolTableAdapter())) { }
 
-    internal MainWindowViewModel(IDialogService dialog, RecentFilesStore recentStore)
+    /// <summary>v0.21 C4: DI 主构造函数（App 的 ServiceCollection 解析此签名）。</summary>
+    public MainWindowViewModel(IDialogService dialog, IMapAlignmentService mapService)
+        : this(dialog, mapService, new RecentFilesStore()) { }
+
+    internal MainWindowViewModel(IDialogService dialog, IMapAlignmentService mapService, RecentFilesStore recentStore)
     {
         _dialog = dialog;
         _recentStore = recentStore;
+        _mapService = mapService;
         RefreshRecentFiles();
     }
 
@@ -136,6 +145,52 @@ public partial class MainWindowViewModel : ObservableObject
         FilePath = path;
         IsDirty = false;
         StatusMessage = $"Saved as {Path.GetFileName(path)} at {DateTime.Now:HH:mm:ss}";
+    }
+
+    /// <summary>v0.21 C4: MAP/ELF 地址对齐（业务逻辑从静态 ApplyMapCommand 下沉）。</summary>
+    [RelayCommand]
+    private void ApplyMap()
+    {
+        if (string.IsNullOrEmpty(RawText))
+        {
+            _dialog.ShowError("Apply MAP", "Apply MAP requires an open document.");
+            return;
+        }
+        var parseResult = Asap131Parser.ParseText(RawText);
+        if (parseResult.HasFatalErrors || parseResult.Value is null)
+        {
+            _dialog.ShowError("Apply MAP", "Cannot apply MAP: current document has parse errors.");
+            return;
+        }
+        var doc = parseResult.Value;
+        var mapPath = _dialog.OpenMapFile();
+        if (mapPath is null) return;
+
+        try
+        {
+            var symbols = _mapService.LoadMapSymbols(mapPath);
+            var report = _mapService.ValidateCoverage(symbols, doc);
+            var message = $"Matched: {report.MatchedInA2l}/{report.TotalMapSymbols}\n" +
+                          $"Missing from .a2l: {report.MissingFromA2l}\n" +
+                          $"Extra in .a2l: {report.ExtraInA2l.Count}\n\n" +
+                          "Apply these updates?";
+            if (!_dialog.Confirm("Apply MAP", message)) return;
+
+            var result = _mapService.ApplyAddresses(doc, symbols, new MapApplyOptions(false, false, null));
+            if (result.NewDocument is null) return;
+            var writer = new A2lDocumentWriter();
+            using var sw = new StringWriter();
+            writer.WriteToString(result.NewDocument, sw);
+            RawText = sw.ToString();
+        }
+        catch (FileNotFoundException ex)
+        {
+            _dialog.ShowError("Apply MAP", $"MAP file not found: {ex.FileName}");
+        }
+        catch (InvalidMapException ex)
+        {
+            _dialog.ShowError("Apply MAP", ex.Message);
+        }
     }
 
     /// <summary>Re-run semantic validation over the current text and surface findings in the error list.</summary>

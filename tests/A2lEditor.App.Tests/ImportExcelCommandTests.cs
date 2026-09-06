@@ -1,4 +1,3 @@
-using A2lEditor.App.Commands;
 using A2lEditor.App.Views;
 using FluentAssertions;
 using Xunit;

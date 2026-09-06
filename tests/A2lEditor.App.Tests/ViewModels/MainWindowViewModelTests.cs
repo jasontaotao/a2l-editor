@@ -2,7 +2,10 @@ using System.Collections.ObjectModel;
 using System.IO;
 using A2lEditor.App;
 using A2lEditor.App.ViewModels;
+using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
+using A2lEditor.Core.Services;
+using A2lEditor.Reuse;
 using FluentAssertions;
 using Moq;
 using Xunit;
@@ -217,5 +220,85 @@ public partial class MainWindowViewModelTests
         var vm = new MainWindowViewModel(mockDlg.Object);
         vm.ExportToExcelCommand.Execute(null);
         mockDlg.Verify(d => d.ShowError("Export to Excel", It.IsAny<string>()), Times.Once);
+    }
+
+    // ====================================================================
+    //  v0.21 C4: Apply MAP 下沉到 ViewModel（静态命令类删除，服务 DI 注入）
+    // ====================================================================
+
+    private static A2lDocument ParseDoc(string text)
+    {
+        var r = Asap131Parser.ParseText(text);
+        Assert.NotNull(r.Value);
+        return r.Value!;
+    }
+
+    private const string SimpleDocText =
+        "/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+        "/begin MEASUREMENT Battery_Voltage \"d\" UBYTE CM 1 1 0 100 ECU_ADDRESS 0x1\n" +
+        "/end MEASUREMENT\n/end MODULE\n/end PROJECT\n";
+
+    [Fact]
+    public void ApplyMap_Confirmed_UpdatesRawTextFromServiceResult()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.OpenMapFile()).Returns(@"C:\map\test.map");
+        mockDlg.Setup(d => d.Confirm("Apply MAP", It.IsAny<string>())).Returns(true);
+        var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
+        var appliedDoc = ParseDoc(SimpleDocText) with
+        {
+            HasSemanticEdits = true,
+            Modules = new[] { ParseDoc(SimpleDocText).Modules[0] with
+            {
+                Measurements = new[] { ParseDoc(SimpleDocText).Modules[0].Measurements[0]
+                    with { EcuAddress = 0xABCDUL, EcuAddressText = null } }
+            }}
+        };
+        mapSvc.Setup(s => s.LoadMapSymbols(@"C:\map\test.map")).Returns(Array.Empty<MapSymbol>());
+        mapSvc.Setup(s => s.ValidateCoverage(It.IsAny<IReadOnlyList<MapSymbol>>(), It.IsAny<A2lDocument>()))
+            .Returns(new MapCoverageReport(1, 1, 0, Array.Empty<string>()));
+        mapSvc.Setup(s => s.ApplyAddresses(It.IsAny<A2lDocument>(), It.IsAny<IReadOnlyList<MapSymbol>>(),
+                It.IsAny<MapApplyOptions>()))
+            .Returns(new MapApplyResult(1, 0, Array.Empty<string>(), appliedDoc));
+
+        var vm = new MainWindowViewModel(mockDlg.Object, mapSvc.Object);
+        vm.RawText = SimpleDocText;
+        vm.ApplyMapCommand.Execute(null);
+
+        vm.RawText.Should().Contain("ECU_ADDRESS 0xABCD");
+    }
+
+    [Fact]
+    public void ApplyMap_UserCancelsFileDialog_NoServiceCalls()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.OpenMapFile()).Returns((string?)null);
+        var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
+        var vm = new MainWindowViewModel(mockDlg.Object, mapSvc.Object);
+        vm.RawText = SimpleDocText;
+
+        vm.ApplyMapCommand.Execute(null);
+
+        mapSvc.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public void ApplyMap_ConfirmDeclined_DoesNotApply()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.OpenMapFile()).Returns(@"C:\map\test.map");
+        mockDlg.Setup(d => d.Confirm("Apply MAP", It.IsAny<string>())).Returns(false);
+        var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
+        mapSvc.Setup(s => s.LoadMapSymbols(@"C:\map\test.map")).Returns(Array.Empty<MapSymbol>());
+        mapSvc.Setup(s => s.ValidateCoverage(It.IsAny<IReadOnlyList<MapSymbol>>(), It.IsAny<A2lDocument>()))
+            .Returns(new MapCoverageReport(1, 1, 0, Array.Empty<string>()));
+
+        var vm = new MainWindowViewModel(mockDlg.Object, mapSvc.Object);
+        vm.RawText = SimpleDocText;
+        vm.ApplyMapCommand.Execute(null);
+
+        vm.RawText.Should().Contain("ECU_ADDRESS 0x1");
+        mapSvc.Verify(s => s.ApplyAddresses(It.IsAny<A2lDocument>(), It.IsAny<IReadOnlyList<MapSymbol>>(),
+            It.IsAny<MapApplyOptions>()), Times.Never);
     }
 }

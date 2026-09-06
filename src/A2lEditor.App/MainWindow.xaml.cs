@@ -4,7 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
-using A2lEditor.App.Commands;
 using A2lEditor.App.Controls;
 using A2lEditor.App.Highlighting;
 using A2lEditor.App.ViewModels;
@@ -235,8 +234,9 @@ public partial class MainWindow : Window
     private void OnFormat(object sender, ExecutedRoutedEventArgs e)
         => MessageBox.Show("Format not implemented in v0.7 (planned for v0.8+).", "Format");
 
+    // v0.21 C4: 业务逻辑在 ViewModel；View 只做转发。
     private void OnApplyMap(object sender, ExecutedRoutedEventArgs e)
-        => ApplyMapCommand.OnExecuted(sender, e);
+        => ViewModel?.ApplyMapCommand.Execute(null);
 
     private void OnDiffFiles(object sender, ExecutedRoutedEventArgs e)
     {
