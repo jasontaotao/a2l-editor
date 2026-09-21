@@ -3,7 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Xml.Linq;
 
-namespace A2lEditor.Core.Testing;
+namespace A2lEditor.Core.Tests.Testing;
 
 public sealed record CoverageStats(
     double LineRate,
