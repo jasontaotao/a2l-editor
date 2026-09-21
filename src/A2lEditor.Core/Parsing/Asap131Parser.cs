@@ -398,29 +398,41 @@ public sealed class Asap131Parser
         var name = Current.Kind == TokenKind.Identifier ? Consume().Text : "<error>";
         string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
         var type = Current.Kind == TokenKind.Identifier ? Consume().Text : "VALUE";
-        var recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
+
+        // S1-T4: 真机（EB/CANape 合并产物，samples/BmsModel.a2l、App_merge_INCA.a2l）书写序：
+        //   Type EcuAddress RecordLayout [MaxDiff] [Conversion] LowerLimit UpperLimit
+        // 模型声明序是 Type RecordLayout EcuAddress ...——书写序由解析器翻译，字段声明序不动。
+        // 两种顺序都可能出现在野外，靠"是不是数值"分派，不靠位置硬吃。
+        // 地址允许纯 hex 无 0x 前缀（如 F000）——词法器会识别为 Identifier，
+        // 与 ParseMeasurement 的 v0.21 B2 修复同源。
         ulong addr = 0;
         string? addrText = null;
-        if (Current.Kind == TokenKind.Number)
+        if (Current.Kind == TokenKind.Number ||
+            (Current.Kind == TokenKind.Identifier && IsAllHexDigits(Current.Text)))
+        {
             (addr, addrText) = ParseEcuAddress(Current.Text);
-        if (Current.Kind == TokenKind.Number) Consume();
+            Consume();
+        }
+        var recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
+
+        // MaxDiff 只在"是数值"时吃、Conversion 只在"是标识符"时吃——原实现用
+        // Current.Kind != Keyword 判，会把 /end 之后的模块内容吃掉。
+        // 附加歧义消解：真机文件（1377/1377）RecordLayout 后固定是
+        // MaxDiff Conversion Lower Upper，但无 MaxDiff/Conversion 的简写
+        // （RecordLayout Lower Upper，如 "Scalar_UBYTE 0 255"）同样合法。
+        // 因此数值仅在后面跟着标识符（即 Conversion 在场）时才按 MaxDiff 吃，
+        // 否则留给下面的 LowerLimit，避免把真机下限错吃成 MaxDiff。
+        string? maxDiff = null;
+        if (Current.Kind == TokenKind.Number && Peek(1).Kind == TokenKind.Identifier)
+            maxDiff = Consume().Text;
+        string? conversion = null;
+        if (Current.Kind == TokenKind.Identifier)
+            conversion = Consume().Text;
         var lo = ParseNumber();
         var hi = ParseNumber();
-        string? maxDiff = null;
-        if (Current.Kind != TokenKind.Keyword)  // MaxDiff 可选数值
-        {
-            maxDiff = Current.Text;
-            Consume();
-        }
-        string? conversion = null;
-        if (Current.Kind != TokenKind.Keyword)  // Conversion 可选标识符
-        {
-            conversion = Current.Text;
-            Consume();
-        }
         TryConsumeKeyword("/end");
-        return new A2lCharacteristic(name, longId, type, recordLayout, addr, lo, hi, maxDiff, conversion,
-            new LineRange(startLine, Current.Line), addrText);
+        return new A2lCharacteristic(name, longId, type, recordLayout, addr, lo, hi,
+            maxDiff, conversion, new LineRange(startLine, Current.Line), addrText);
     }
 
     private A2lAxisPts ParseAxisPts()
@@ -428,13 +440,27 @@ public sealed class Asap131Parser
         int startLine = Current.Line;
         var name = Current.Kind == TokenKind.Identifier ? Consume().Text : "<error>";
         string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
-        var recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
+
+        // S1-T4: 真机书写序（两个样本一致；samples/BmsModel.a2l 的字段注释可直接对照）：
+        //   EcuAddress InputQuantity RecordLayout [MaxDiff] CompuMethod NumberOfAxisPts Lower Upper
+        // 模型声明序是 RecordLayout EcuAddress InputQuantity ...——书写序由解析器翻译。
+        // 与 ParseCharacteristic 同形：地址靠"是不是数值"分派；无前缀纯 hex 同样接受。
         ulong addr = 0;
         string? addrText = null;
-        if (Current.Kind == TokenKind.Number)
+        if (Current.Kind == TokenKind.Number ||
+            (Current.Kind == TokenKind.Identifier && IsAllHexDigits(Current.Text)))
+        {
             (addr, addrText) = ParseEcuAddress(Current.Text);
-        if (Current.Kind == TokenKind.Number) Consume();
+            Consume();
+        }
         var inputQty = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
+        var recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
+
+        // MaxDiff 与 ParseCharacteristic 同一歧义规则：数值仅在后面跟标识符时才吃。
+        // 注意：A2lAxisPts 模型没有 MaxDiff 字段——真机上的这个数值槽位（未建模）
+        // 在此被跳过（brief 明确"不加字段，只修解析"）。
+        if (Current.Kind == TokenKind.Number && Peek(1).Kind == TokenKind.Identifier)
+            Consume();
         var compuMethod = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         int n = 0;
         if (Current.Kind == TokenKind.Number) int.TryParse(Current.Text, out n);
@@ -717,6 +743,13 @@ public sealed class Asap131Parser
 
     private Token Current => _tokens[_pos];
     private Token Consume() => _tokens[_pos++];
+
+    // S1-T4: 单步前视——MaxDiff vs LowerLimit 的歧义消解需要看下一个 token。
+    private Token Peek(int offset)
+    {
+        var index = Math.Min(_pos + offset, _tokens.Count - 1);
+        return _tokens[index];
+    }
 
     // P0-A fix: returns true if the current token position marks the end of the
     // surrounding MODULE ("/end MODULE"). `isLoneEnd` is set true when the current
