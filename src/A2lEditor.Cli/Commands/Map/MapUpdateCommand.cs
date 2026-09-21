@@ -3,7 +3,7 @@ using System.CommandLine.Invocation;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Serialization;
 using A2lEditor.Core.Services;
-using A2lEditor.Reuse;
+using A2lEditor.Core.Addressing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace A2lEditor.Cli.Commands.Map;

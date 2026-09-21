@@ -4,9 +4,9 @@ using System;
 using System.IO;
 using System.Text;
 
-namespace A2L_UpdateProj
+namespace A2lEditor.Core.Addressing.Legacy
 {
-    public enum MapFormat
+    internal enum MapFormat
     {
         IAR      = 0,
         HighTech = 1,
@@ -15,7 +15,7 @@ namespace A2L_UpdateProj
         Unknown  = 4,
     }
 
-    public static class MapFormatDetector
+    internal static class MapFormatDetector
     {
         // 只看头部 16KB，足以覆盖 linker 签名行
         private const int HeaderBytes = 16 * 1024;

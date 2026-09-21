@@ -1,4 +1,4 @@
-namespace A2lEditor.Reuse;
+namespace A2lEditor.Core.Addressing;
 
 public interface IMapSymbolTableAdapter
 {

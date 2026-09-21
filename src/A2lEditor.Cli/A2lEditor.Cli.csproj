@@ -16,6 +16,5 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\A2lEditor.Core\A2lEditor.Core.csproj" />
-    <ProjectReference Include="..\A2lEditor.Reuse\A2lEditor.Reuse.csproj" />
   </ItemGroup>
 </Project>

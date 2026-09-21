@@ -8,11 +8,11 @@ using System.Text.RegularExpressions;
 using ELFSharp.ELF;
 using ELFSharp.ELF.Sections;
 
-namespace A2L_UpdateProj
+namespace A2lEditor.Core.Addressing.Legacy
 {
     // 格式枚举与 MapFormatDetector 统一（与 MapFormatDetector.cs 中的 MapFormat 一致）
     // 此处只放 MapSymbolTable 及其 reader，enum/detector 全部由 MapFormatDetector.cs 提供
-    public sealed class MapSymbolTable
+    internal sealed class MapSymbolTable
     {
         public Dictionary<string, ulong> Addr { get; }
             = new Dictionary<string, ulong>(StringComparer.Ordinal);

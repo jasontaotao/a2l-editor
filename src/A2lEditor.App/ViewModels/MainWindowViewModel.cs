@@ -7,7 +7,7 @@ using A2lEditor.Core.Serialization;
 using A2lEditor.Core.Services;
 using A2lEditor.Core.Skeleton;
 using A2lEditor.Core.Validation;
-using A2lEditor.Reuse;
+using A2lEditor.Core.Addressing;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 

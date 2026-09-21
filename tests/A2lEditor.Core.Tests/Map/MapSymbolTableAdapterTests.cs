@@ -1,4 +1,4 @@
-using A2lEditor.Reuse;
+using A2lEditor.Core.Addressing;
 using FluentAssertions;
 using Xunit;
 

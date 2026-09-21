@@ -5,7 +5,7 @@ using A2lEditor.App.ViewModels;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
 using A2lEditor.Core.Services;
-using A2lEditor.Reuse;
+using A2lEditor.Core.Addressing;
 using FluentAssertions;
 using Moq;
 using Xunit;

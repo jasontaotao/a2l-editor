@@ -1,5 +1,5 @@
 using A2lEditor.Core.Model;
-using A2lEditor.Reuse;
+using A2lEditor.Core.Addressing;
 
 namespace A2lEditor.Core.Services;
 

@@ -1,6 +1,4 @@
-using A2L_UpdateProj;
-
-namespace A2lEditor.Reuse;
+namespace A2lEditor.Core.Addressing;
 
 public sealed class MapSymbolTableAdapter : IMapSymbolTableAdapter
 {
@@ -10,10 +8,10 @@ public sealed class MapSymbolTableAdapter : IMapSymbolTableAdapter
             throw new ArgumentException("Map path must not be empty.", nameof(mapPath));
 
         // Let FileNotFoundException propagate (caller maps to CLI exit 2).
-        A2L_UpdateProj.MapSymbolTable table;
+        Legacy.MapSymbolTable table;
         try
         {
-            table = MapSymbolTable.FromFile(mapPath);
+            table = Legacy.MapSymbolTable.FromFile(mapPath);
         }
         catch (FileNotFoundException)
         {

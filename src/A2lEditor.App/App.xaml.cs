@@ -1,7 +1,7 @@
 using System.Windows;
 using A2lEditor.App.ViewModels;
 using A2lEditor.Core.Services;
-using A2lEditor.Reuse;
+using A2lEditor.Core.Addressing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace A2lEditor.App;

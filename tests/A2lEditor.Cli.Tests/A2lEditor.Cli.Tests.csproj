@@ -13,7 +13,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\A2lEditor.Cli\A2lEditor.Cli.csproj" />
     <ProjectReference Include="..\..\src\A2lEditor.Core\A2lEditor.Core.csproj" />
-    <ProjectReference Include="..\..\src\A2lEditor.Reuse\A2lEditor.Reuse.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\samples\**\*" Link="samples\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
