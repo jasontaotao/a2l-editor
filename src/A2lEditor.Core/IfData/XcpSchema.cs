@@ -73,7 +73,7 @@ public static class XcpSchema
         ["PAG"] = new[] { new XcpFieldSpec("MAX_SEGMENTS", XcpFieldKind.Uchar) },
         ["PGM"] = new[] { new XcpFieldSpec("PGM_MODE", XcpFieldKind.Enum),                 // ABSOLUTE=1 FUNCTIONAL=2 两者=3
             new XcpFieldSpec("MAX_SECTORS", XcpFieldKind.Uchar), new XcpFieldSpec("MAX_CTO_PGM", XcpFieldKind.Uchar) },
-        ["DAQ_LIST"] = new[] { new XcpFieldSpec("DAQ_LIST_NUMBER", XcpFieldKind.Uchar) },
+        ["DAQ_LIST"] = new[] { new XcpFieldSpec("DAQ_LIST_NUMBER", XcpFieldKind.Uint) },   // A2ML 184 行声明 uint（S1-T19 对账修正：计划 L1803 的 Uchar 是笔误；运行时同查 Number token，无行为变化）
         ["XCP_ON_CAN"] = new[] { new XcpFieldSpec("CAN_VERSION", XcpFieldKind.Uint) },
     };
 
@@ -292,3 +292,4 @@ public static class XcpSchema
     public static IReadOnlyList<(string Name, string Value)> EnumOf(string block, string field) =>
         EnumTable.TryGetValue(block + "." + field, out var values) ? values : Array.Empty<(string, string)>();
 }
+
