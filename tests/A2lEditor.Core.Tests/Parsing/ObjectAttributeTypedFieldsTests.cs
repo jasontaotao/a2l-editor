@@ -202,6 +202,52 @@ public class ObjectAttributeTypedFieldsTests
         a.ExtUpperLimit.Should().Be(260);
     }
 
+    // ---- Fix round 1：review 三条（IMPORTANT-1 / MINOR-1）----
+
+    [Fact]
+    public void Measurement_CalAccess_IsPreservedVerbatim_NotSilentlyDropped()
+    {
+        const string text =
+            "ASAP2_VERSION 1 31\n/begin PROJECT p \"\" /begin MODULE m \"\" " +
+            "/begin MEASUREMENT m1 \"c\" UWORD CM1 0 0 0 100 " +
+            "CAL_ACCESS CAL_RDWR ECU_CALCULATION_NAME ECU_DEVICE_NAME /end MEASUREMENT " +
+            "/end MODULE /end PROJECT\n";
+        var doc = Asap131Parser.ParseText(text).Value!;
+        var m = doc.Modules[0].Measurements.Single();
+        // MEASUREMENT 没有 CAL_ACCESS 字段——必须进尾巴，不得凭空消失。
+        m.BodyTail.Should().Contain("CAL_ACCESS CAL_RDWR ECU_CALCULATION_NAME ECU_DEVICE_NAME");
+
+        // 语义 emit 原样带出，且重解析稳定（emit→parse→emit 二次一致）。
+        var doc1 = doc with { RawText = "", HasSemanticEdits = true };
+        var sw1 = new System.IO.StringWriter();
+        new A2lDocumentWriter().WriteToString(doc1, sw1);
+        sw1.ToString().Should().Contain("CAL_ACCESS CAL_RDWR ECU_CALCULATION_NAME ECU_DEVICE_NAME");
+
+        var again = Asap131Parser.ParseText(sw1.ToString()).Value!;
+        var sw2 = new System.IO.StringWriter();
+        new A2lDocumentWriter().WriteToString(again with { RawText = "", HasSemanticEdits = true }, sw2);
+        sw2.ToString().Should().Contain("CAL_ACCESS CAL_RDWR ECU_CALCULATION_NAME ECU_DEVICE_NAME");
+    }
+
+    [Fact]
+    public void Measurement_ExtendedLimits_HalfParse_StaysVerbatim_NoFabricatedZero()
+    {
+        const string text =
+            "ASAP2_VERSION 1 31\n/begin PROJECT p \"\" /begin MODULE m \"\" " +
+            "/begin MEASUREMENT m1 \"c\" UWORD CM1 0 0 0 100 " +
+            "EXTENDED_LIMITS -5 INF /end MEASUREMENT /end MODULE /end PROJECT\n";
+        var doc = Asap131Parser.ParseText(text).Value!;
+        var m = doc.Modules[0].Measurements.Single();
+        // 部分解析不上强类型，避免 emit 把 INF 重写成 "0"。
+        m.ExtLowerLimit.Should().BeNull();
+        m.ExtUpperLimit.Should().BeNull();
+        m.BodyTail.Should().Contain("EXTENDED_LIMITS").And.Contain("-5").And.Contain("INF");
+
+        var sw = new System.IO.StringWriter();
+        new A2lDocumentWriter().WriteToString(doc with { RawText = "", HasSemanticEdits = true }, sw);
+        sw.ToString().Should().Contain("EXTENDED_LIMITS -5 INF", "原文必须 verbatim 保真");
+        sw.ToString().Should().NotContain("EXTENDED_LIMITS -5 0", "不许凭空补 0");
+    }
     // ---- 真机抽查：MEASUREMENT 的 FORMAT 不再依赖 SourceText/BodyTail ----
 
     [Fact]

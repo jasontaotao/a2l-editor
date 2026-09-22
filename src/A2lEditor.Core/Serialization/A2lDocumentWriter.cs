@@ -256,7 +256,9 @@ public sealed class A2lDocumentWriter
         }
         // S1-T11b: 强类型属性 emit 顺序固定（brief Step 4）——
         // 位置参数 → ECU_ADDRESS → EXTENDED_LIMITS → FORMAT → READONLY → BodyTail。
-        if (m.ExtLowerLimit is not null || m.ExtUpperLimit is not null)
+        // Fix round 1 MINOR-1：EXTENDED_LIMITS 两侧都在场才 emit（解析端 all-or-nothing
+        // 的镜像；单侧值不虚构 "0" 补位）。
+        if (m.ExtLowerLimit is not null && m.ExtUpperLimit is not null)
         {
             sw.Write(" EXTENDED_LIMITS ");
             sw.Write(NumberOrZero(m.ExtLowerLimit));
@@ -294,7 +296,7 @@ public sealed class A2lDocumentWriter
         // S1-T9b: 对象级 FORMAT（已建模就不许在 emit 路径丢）。
         // S1-T11b: emit 顺序固定（brief Step 4）——EXTENDED_LIMITS → FORMAT →
         // READONLY → CAL_ACCESS，随后 MATRIX_DIM → AXIS_DESCR → BodyTail（T9b 冻结序）。
-        if (c.ExtLowerLimit is not null || c.ExtUpperLimit is not null)
+        if (c.ExtLowerLimit is not null && c.ExtUpperLimit is not null)
         {
             sw.Write(" EXTENDED_LIMITS ");
             sw.Write(NumberOrZero(c.ExtLowerLimit));
@@ -347,7 +349,7 @@ public sealed class A2lDocumentWriter
         sw.Write(' ');
         sw.Write(a.UpperLimit);
         // S1-T11b: emit 顺序固定（brief Step 4）——EXTENDED_LIMITS → FORMAT → BodyTail。
-        if (a.ExtLowerLimit is not null || a.ExtUpperLimit is not null)
+        if (a.ExtLowerLimit is not null && a.ExtUpperLimit is not null)
         {
             sw.Write(" EXTENDED_LIMITS ");
             sw.Write(NumberOrZero(a.ExtLowerLimit));

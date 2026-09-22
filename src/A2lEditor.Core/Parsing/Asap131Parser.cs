@@ -562,6 +562,12 @@ public sealed class Asap131Parser
         var attrs = new ObjectAttrs();
         var tail = new List<string>();
         ConsumeObjectAttributes(attrs, tail);
+        // Fix round 1 IMPORTANT-1: MEASUREMENT has no CAL_ACCESS field——helper has already
+        // consumed kind/flags into attrs; if not forwarded back to tail it would be a double loss
+        // (neither in the model nor in the tail). Same handling as AXIS_PTS.
+        if (attrs.CalKind is not null || attrs.CalFlags.Count > 0)
+            tail.Add("CAL_ACCESS " + attrs.CalKind +
+                     (attrs.CalFlags.Count > 0 ? " " + string.Join(" ", attrs.CalFlags) : ""));
         TryConsumeKeyword("/end");
         return new A2lMeasurement(name, longId, dataType, compuMethod,
             resolution, accuracy, lowerLimit, upperLimit, ecuAddress,
@@ -1057,11 +1063,15 @@ public sealed class Asap131Parser
                 continue;
             }
             // S1-T11b: EXTENDED_LIMITS 建强类型，收回 T9b 留在尾巴里的 emit 槽位。
+            // Fix round 1 MINOR-1: all-or-nothing——partial parse restores raw text into tail, not typed.
             if (IsTailKeyword("EXTENDED_LIMITS"))
             {
-                Consume();
-                tail.ExtLower = ParseDoubleToken();
-                tail.ExtUpper = ParseDoubleToken();
+                TryConsumeExtendedLimits(out var extLo, out var extHi, tail.BodyTail);
+                if (extLo is not null && extHi is not null)
+                {
+                    tail.ExtLower = extLo;
+                    tail.ExtUpper = extHi;
+                }
                 continue;
             }
             // S1-T11b: CAL_ACCESS 旗标原样收下，不解释语义（§4.8：读不到就留空，不猜）。
@@ -1148,11 +1158,20 @@ public sealed class Asap131Parser
                         if (Current.Kind == TokenKind.StringLiteral) a.Format = Consume().Text;
                         continue;
                     case "EXTENDED_LIMITS" when Current.Kind is TokenKind.Identifier or TokenKind.Keyword:
-                        Consume();
-                        a.ExtLower = ParseDoubleToken();
-                        a.ExtUpper = ParseDoubleToken();
+                        // Fix round 1 MINOR-1: EXTENDED_LIMITS all-or-nothing——partial parse is not typed
+                        // (to avoid emit fabricating a "0"), raw tokens are restored verbatim into tail.
+                        TryConsumeExtendedLimits(out var extLo, out var extHi, tail);
+                        if (extLo is not null && extHi is not null)
+                        {
+                            a.ExtLower = extLo;
+                            a.ExtUpper = extHi;
+                        }
                         continue;
                     case "READONLY" when Current.Kind is TokenKind.Identifier or TokenKind.Keyword:
+                        // Reviewer note (fix round 1): ASAP2 spec keyword is READ_ONLY (underscored);
+                        // brief/model field name uses READONLY — Task 21 ValueContract align here.
+                        // READ_ONLY itself is not parsed this round: it hits the boundary stop set
+                        // and stays verbatim in the tail (never lost).
                         Consume();
                         a.ReadOnly = true;
                         continue;
@@ -1182,32 +1201,53 @@ public sealed class Asap131Parser
         }
     }
 
-    // CAL_ACCESS 旗标集合的收口：/end、/begin 子块或下一个已知对象属性词，
-    // 防止把后续属性 token 错收成旗标。
+    // Fix round 1 MINOR-2: CAL_ACCESS 旗标集合的收口——
+    // ① 词法器 Keyword 词全部停（旗标永远不该是 A2L 关键字，顺带覆盖 /end、/begin、
+    //    ECU_ADDRESS 等）；② 已知对象属性词（含 ASAP2 规范拼写 READ_ONLY——
+    //    brief/模型字段名用 READONLY，Task 21 对齐时注意这个别名）。
+    // 残余（记录在案）：野生输入里不认识的 Identifier 属性词（如 DEPOSIT）仍可能被
+    // 错收成旗标——但文本原样进模型并写回，永不丢失；真机 CAL_ACCESS 0 处。
     private bool IsObjectAttrBoundary()
     {
-        if (Current.Kind is not (TokenKind.Keyword or TokenKind.Identifier)) return true;
-        return Current.Text.Equals("/end", StringComparison.OrdinalIgnoreCase) ||
-               Current.Text.Equals("/begin", StringComparison.OrdinalIgnoreCase) ||
-               Current.Text.Equals("FORMAT", StringComparison.OrdinalIgnoreCase) ||
+        if (Current.Kind == TokenKind.Keyword) return true;
+        if (Current.Kind != TokenKind.Identifier) return true;
+        return Current.Text.Equals("FORMAT", StringComparison.OrdinalIgnoreCase) ||
                Current.Text.Equals("EXTENDED_LIMITS", StringComparison.OrdinalIgnoreCase) ||
                Current.Text.Equals("READONLY", StringComparison.OrdinalIgnoreCase) ||
+               Current.Text.Equals("READ_ONLY", StringComparison.OrdinalIgnoreCase) ||
                Current.Text.Equals("CAL_ACCESS", StringComparison.OrdinalIgnoreCase) ||
                Current.Text.Equals("MATRIX_DIM", StringComparison.OrdinalIgnoreCase);
     }
 
-    // S1-T11b: EXTENDED_LIMITS 的两个数值槽。非法 token 不吃，留给尾巴原样保留。
-    private double? ParseDoubleToken()
+    // Fix round 1 MINOR-1: EXTENDED_LIMITS all-or-nothing——两个数值槽都解析成功才
+    // 类型化；部分解析（如 `EXTENDED_LIMITS -5 INF`）时把已消费的原文 token 补回
+    // overflow（未消费的由调用方默认分支接走），语义 emit 不再凭空补 "0"。
+    private void TryConsumeExtendedLimits(out double? lower, out double? upper,
+        List<string> overflow)
     {
-        if (Current.Kind == TokenKind.Number &&
-            double.TryParse(Current.Text, NumberStyles.Float,
-                CultureInfo.InvariantCulture, out var value))
-        {
-            Consume();
-            return value;
-        }
-        return null;
+        Consume(); // EXTENDED_LIMITS
+        var loText = PeekRawNumberText();
+        lower = ParseDoubleText(loText);
+        if (loText is not null) Consume();
+        var hiText = PeekRawNumberText();
+        upper = ParseDoubleText(hiText);
+        if (hiText is not null) Consume();
+        if (lower is not null && upper is not null) return;
+        overflow.Add("EXTENDED_LIMITS");
+        if (loText is not null) overflow.Add(loText);
+        if (hiText is not null) overflow.Add(hiText);
+        lower = null;
+        upper = null;
     }
+
+    private string? PeekRawNumberText() =>
+        Current.Kind == TokenKind.Number ? Current.Text : null;
+
+    private static double? ParseDoubleText(string? text) =>
+        text is not null &&
+        double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
 
     private A2lUserRights ParseUserRights()
     {
