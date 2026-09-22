@@ -4,7 +4,7 @@ High-level architecture of a2l-editor (updated for v0.21, including Batch A/B/C 
 
 ## Layers
 
-- `A2lEditor.Core` (`netstandard2.1`, package `PeakCan.ASAP2`): ASAP2 lexer (`Asap131Lexer`) and parser (`Asap131Parser`), model (`A2lDocument` + block records), serializer (`A2lDocumentWriter`), diff/merge services, MAP alignment service, validator, unified file loading (`A2lTextFileReader` with UtfUnknown encoding detection), and the MAP/ELF symbol-table adapter (`Addressing/MapSymbolTableAdapter` — merged from the former `A2lEditor.Reuse` project in S1-T2; legacy MAP readers vendored as `Addressing/Legacy/`, ELF reading via ELFSharp). Public surface collapsed to a measured **N = 51** types in S1-T7 and locked by the reflection guard `tests/A2lEditor.Core.Tests/Architecture/PublicSurfaceGuardTests.cs`; new capabilities go through the `Asap2PackageApi` facade instead of new public types.
+- `A2lEditor.Core` (`netstandard2.1`, package `PeakCan.ASAP2`): ASAP2 lexer (`Asap131Lexer`) and parser (`Asap131Parser`), model (`A2lDocument` + block records), serializer (`A2lDocumentWriter`), diff/merge services, MAP alignment service, validator, unified file loading (`A2lTextFileReader` with UtfUnknown encoding detection), the MAP/ELF symbol-table adapter (`Addressing/MapSymbolTableAdapter` — merged from the former `A2lEditor.Reuse` project in S1-T2; legacy MAP readers vendored as `Addressing/Legacy/`, ELF reading via ELFSharp), the XCP IF_DATA model (`IfData/` — PROTOCOL_LAYER/DAQ/DAQ_LIST/EVENT/PAG/PGM/SECTOR/SEGMENT/ADDRESS_MAPPING/XCP_ON_CAN + `XcpSchema` A2ML 对账)，and the decode chain (`Layout/` — `ByteLayout` 端序读写、`ValueContract`/`ContractSet`/`AcquisitionPlan`、快照 `ContractSnapshotCodec`). Public surface is measured **N = 107** types (S1-T7 起 51 → T12 53 → T13 75 → T18 76 → T20 87 → T21 100 → T22 102 → T23 107，每次增减均经评审确认) and locked by the reflection guard `tests/A2lEditor.Core.Tests/Architecture/PublicSurfaceGuardTests.cs`; new capabilities go through the `Asap2PackageApi` facade instead of new public types.
 - `A2lEditor.Excel` (`netstandard2.1`, package `PeakCan.ASAP2.Excel`, S1-T6): Excel skeleton import/export (`A2lSkeletonService`, `A2lExcelExporter`), split out of Core so ClosedXML stays out of the main package's dependency closure.
 - `A2lEditor.App` (`net8.0-windows`): WPF GUI shell — AvalonEdit editor, `MainWindowViewModel` (CommunityToolkit.Mvvm) owning all business logic (open/save/save-as/new/format/validate/export-to-excel/apply-map/recent files/close confirmation), dialogs behind `IDialogService`, WPF dialogs (`DiffReportDialog`, `MergeConflictDialog`, `ImportExcelDialog`) are pure View. The recent-files store lives here (S1-T7: `App/RecentFiles/` moved out of the package; App-only consumer).
 - `A2lEditor.Cli` (`net8.0`): System.CommandLine CLI (see commands below).
@@ -39,7 +39,7 @@ Dependency direction: `App` / `Cli` → `Core`; `App` → `Core` + `Excel`; `Exc
 
 ## Verification
 
-Run the complete solution test suite (309 tests, 0 skip, across Core/Cli/App/Excel/Integration) with:
+Run the complete solution test suite (499 tests, 0 skip, across Core/Cli/App/Excel/Integration) with:
 
 ```powershell
 dotnet test a2l-editor.sln --nologo

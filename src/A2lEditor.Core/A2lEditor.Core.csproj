@@ -6,6 +6,13 @@
     <Version>0.1.0</Version>
     <PackageVersion>0.1.0</PackageVersion>
     <VersionPrefix>0.1.0</VersionPrefix>
+    <!-- NuGet package identity (S1-T25): shipped to the local feed D:\nuget-local -->
+    <PackageId>PeakCan.ASAP2</PackageId>
+    <Description>ASAP2 (A2L) 1.31 subset: parse, validate, round-trip writer, diff/merge, MAP-ELF alignment, XCP IF_DATA model, and the ValueContract decode chain.</Description>
+    <PackageReadmeFile>nuget-peakcan-asap2.md</PackageReadmeFile>
+    <!-- Packaging is explicit (`dotnet pack`), never a side effect of build/test. -->
+    <GeneratePackageOnBuild>false</GeneratePackageOnBuild>
+    <IncludeSymbols>true</IncludeSymbols>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,5 +24,9 @@
     <PackageReference Include="System.Text.Json" Version="8.0.5" />
     <PackageReference Include="UTF.Unknown" Version="2.5.1" />
     <PackageReference Include="ELFSharp" Version="2.17.3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\docs\nuget-peakcan-asap2.md" Pack="true" PackagePath="\" />
   </ItemGroup>
 </Project>
