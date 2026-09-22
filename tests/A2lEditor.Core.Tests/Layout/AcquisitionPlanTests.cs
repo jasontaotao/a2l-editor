@@ -144,6 +144,21 @@ public class AcquisitionPlanTests
     // ------------------------------------------------------------------
 
     [Fact]
+    public void Multi_Module_Pid_Collision_Fails_Loud_With_Location()
+    {
+        // T22 修复轮 F1：占位编号是 per-module FIRST_PID 基址——两个模块同 FIRST_PID
+        // （缺省 0）⇒ 全局字典撞键，解析期 fail-loud（§4.8：宁可炸在解析期，
+        // 也不让 TryResolve 静默消歧失败）。消息必须带 PID 与模块名便于定位。
+        var m1 = MakeModule(measurements: new[] { Meas("M1_OBJ", A2lDataType.UWORD, "CM_ID", 0x1000) });
+        var m2 = MakeModule(measurements: new[] { Meas("M2_OBJ", A2lDataType.UWORD, "CM_ID", 0x2000) })
+            with { Name = "M2" };
+        var doc = Doc(A2lByteOrder.MSB_LAST, m1) with { Modules = new[] { m1, m2 } };
+
+        var ex = Assert.Throws<InvalidOperationException>(() => AcquisitionPlan.Build(doc));
+        ex.Message.Should().Contain("collision").And.Contain("PID=0").And.Contain("M2");
+    }
+
+    [Fact]
     public void Mapping_Overflow_64Bit_Is_Reported_And_Translation_Refuses()
     {
         // T18 parked：基址+长度溢出 64 位的病态映射——解析期报提醒（§4.8 不说谎），
@@ -158,6 +173,10 @@ public class AcquisitionPlanTests
         var notes = Asap2PackageApi.CollectCrossChecks(doc);
         notes.Should().Contain(n => n.Kind == CrossCheckKind.AddressMappingOverflow &&
             n.Severity == ErrorSeverity.Warning);
+        // T22 修复轮 F2：本样本的 SEGMENT 在模块级（声明层、不进翻译）——
+        // 措辞必须是 "excluded from translation coverage"，不说 "translation refuses"。
+        notes.Single(n => n.Kind == CrossCheckKind.AddressMappingOverflow).Message
+            .Should().Contain("excluded from translation coverage");
         XcpAddressMap.TryTranslate(doc, 0xFFFFFFFFFFFFFFFF, out _).Should().BeFalse();
 
         // 真机映射（0x20015F00 + 0x8000）不触发

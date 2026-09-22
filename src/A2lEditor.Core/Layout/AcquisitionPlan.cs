@@ -63,9 +63,9 @@ public sealed class AcquisitionPlan
                 var key = (Pid: firstPid + entry, Odt: (ushort)0, Entry: entry);
                 if (byTriple.ContainsKey(key))
                     throw new InvalidOperationException(
-                        $"DAQ entry numbering collision at PID={key.Pid}, ODT=0, entry={key.Entry}: " +
-                        "placeholder numbering is per-module FIRST_PID based; multi-module documents " +
-                        "must be replaced by the real DAQ mapping (S2).");
+                        $"DAQ entry numbering collision at PID={key.Pid}, ODT=0, entry={key.Entry} " +
+                        $"(module '{module.Name}'): placeholder numbering is per-module FIRST_PID based; " +
+                        "multi-module documents must be replaced by the real DAQ mapping (S2).");
 
                 var fragments = new List<ValueFragment>(contract.Segments.Count);
                 for (int i = 0; i < contract.Segments.Count; i++)

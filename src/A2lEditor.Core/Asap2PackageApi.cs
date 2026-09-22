@@ -155,11 +155,17 @@ public static class Asap2PackageApi
             if (map.LogicalAddress <= ulong.MaxValue - map.Length &&
                 map.PhysicalAddress <= ulong.MaxValue - map.Length)
                 continue;
+            // T22 修复轮 F2：措辞与翻译现实对齐——MEMORY_SEGMENT 内嵌份真正参与
+            // 翻译（"translation refuses it"）；模块级 SEGMENT 本就只是声明层、
+            // 不进翻译（spec §4.6），说"excluded from translation coverage"。
+            var tail = xcp.Scope == XcpIfDataScope.MemorySegmentLevel
+                ? "mapping kept verbatim, translation refuses it (spec §4.8)"
+                : "mapping kept verbatim; module-level SEGMENT is declaration-only, " +
+                  "excluded from translation coverage (spec §4.6/§4.8)";
             notes.Add(new ValidationNote(
                 CrossCheckKind.AddressMappingOverflow,
                 $"ADDRESS_MAPPING in SEGMENT {seg.Number}: base 0x{map.LogicalAddress:X16}/0x{map.PhysicalAddress:X16} " +
-                $"+ length 0x{map.Length:X} overflows the 64-bit address space; mapping kept verbatim, " +
-                "translation refuses it (spec §4.8)",
+                $"+ length 0x{map.Length:X} overflows the 64-bit address space; {tail}",
                 Array.Empty<int>(), ErrorSeverity.Warning));
             }
         }
