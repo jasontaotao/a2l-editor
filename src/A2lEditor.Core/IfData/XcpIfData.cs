@@ -161,8 +161,7 @@ public static class XcpAddressMap
         foreach (var seg in sm.IfDataXcp?.Segments ?? Array.Empty<XcpSegment>())
         foreach (var map in seg.Mappings)
         {
-            if (map.Length == 0 || logical < map.LogicalAddress ||
-                logical - map.LogicalAddress >= map.Length)
+            if (!Covers(map, logical))
                 continue;
             physical = map.PhysicalAddress + (logical - map.LogicalAddress);
             return true;
@@ -174,7 +173,21 @@ public static class XcpAddressMap
     public static IReadOnlyList<A2lMemorySegment> SegmentsCovering(A2lDocument doc, ulong address) =>
         doc.Modules.SelectMany(m => m.MemorySegmentList)
             .Where(sm => sm.IfDataXcp?.Segments.Any(seg => seg.Mappings.Any(map =>
-                map.Length > 0 && address >= map.LogicalAddress &&
-                address - map.LogicalAddress < map.Length)) == true)
+                Covers(map, address))) == true)
             .ToList();
+
+    /// <summary>
+    /// 真实覆盖判定（半开区间 [logical, logical+length)）。T22 承接 T18 parked：
+    /// 基址+长度溢出 64 位的病态映射一律不覆盖——平移在这种映射上会回绕出错误
+    /// 物理地址，宁可返回 false（解析期 CollectCrossChecks 会报
+    /// AddressMappingOverflow 提醒），也不算出说谎的结果（§4.8）。
+    /// </summary>
+    private static bool Covers(XcpAddressMapping map, ulong address)
+    {
+        if (map.Length == 0 || address < map.LogicalAddress ||
+            address - map.LogicalAddress >= map.Length)
+            return false;
+        return map.LogicalAddress <= ulong.MaxValue - map.Length &&
+               map.PhysicalAddress <= ulong.MaxValue - map.Length;
+    }
 }

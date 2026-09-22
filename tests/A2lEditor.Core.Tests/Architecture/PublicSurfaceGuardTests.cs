@@ -109,6 +109,12 @@ public class PublicSurfaceGuardTests
         "A2lEditor.Core.Layout.ValueNote", "A2lEditor.Core.Layout.MissingCause",
         "A2lEditor.Core.Layout.AccessSource", "A2lEditor.Core.Layout.A2lObjectCategory",
         "A2lEditor.Core.Layout.DecodeException",
+        // Layout (3) — S1-T22：反查索引与路由（spec §5.3-2/§5.3-4）。AcquisitionPlan 是
+        // 解析期建好的两张反查索引（PID+ODT+条目 → 段、地址 → 段归属；S2 收包线程
+        // Trace 叠加 + DAQ 打包规划消费，占位编号待 S2 真实映射替换）；AcquisitionRoute
+        // 是适配性路由位（无来源的位不置位，§5.6 判据 3）。AcquisitionSuitability 续形
+        // （Routes/Reasons）不新增类型。
+        "A2lEditor.Core.Layout.AcquisitionPlan", "A2lEditor.Core.Layout.AcquisitionRoute",
         // Package facade (1)
         "A2lEditor.Core.Asap2PackageApi",
     };
@@ -139,7 +145,9 @@ public class PublicSurfaceGuardTests
         // 87 → 100（S1-T21）：Layout 解码链 13 个（ValueContract/ContractSet/ValueFragment/
         // ValueSegment/AxisInfo/AcquisitionSuitability/ByteLayout/ValueNote/MissingCause/
         // AccessSource/A2lObjectCategory/DecodeException/ValueContractFactory——spec §5.2/§5.3）。
-        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(100);
+        // 100 → 102（S1-T22）：AcquisitionPlan（反查索引）+ AcquisitionRoute（路由位）；
+        // AcquisitionSuitability 续形（Routes/Reasons）不新增类型。
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(102);
     }
 }
 

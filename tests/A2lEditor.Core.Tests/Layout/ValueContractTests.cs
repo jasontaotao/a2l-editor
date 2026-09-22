@@ -42,7 +42,7 @@ public class ValueContractTests
         var set = Asap2PackageApi.Contracts(RealDoc());
         set.All.Should().OnlyContain(c => c.AccessSource == AccessSource.InferredFromCategory);
         set.All.Should().OnlyContain(c =>
-            c.Notes.Any(n => n.Cause == MissingCause.AccessBlocked));
+            c.Notes.Any(n => n.Cause == MissingCause.AccessInferred));
         set.All.Count(c => c.IsWritable).Should().Be(1377,
             "推断规则：标定量可写；测量量与轴量只读（spec §5.5-2）");
     }

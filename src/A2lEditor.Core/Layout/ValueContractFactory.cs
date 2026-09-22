@@ -92,7 +92,7 @@ internal static class Builder
             unit, m.Format,
             ParseLimit(m.LowerLimit), ParseLimit(m.UpperLimit), m.ExtLowerLimit, m.ExtUpperLimit,
             isWritable, accessSource, conversion,
-            new AcquisitionSuitability(elem, ctx.MaxOdtEntrySizeDaq),
+            new AcquisitionSuitability(elem, ctx.MaxOdtEntrySizeDaq, segments.Count > 0),
             axis: null, comment: m.LongIdentifier, notes, m.SourceLines.Start);
     }
 
@@ -128,7 +128,7 @@ internal static class Builder
             unit, a.Format,
             ParseLimit(a.LowerLimit), ParseLimit(a.UpperLimit), a.ExtLowerLimit, a.ExtUpperLimit,
             isWritable, accessSource, conversion,
-            new AcquisitionSuitability(total, ctx.MaxOdtEntrySizeDaq),
+            new AcquisitionSuitability(total, ctx.MaxOdtEntrySizeDaq, segments.Count > 0),
             axis: null, comment: a.LongIdentifier, notes, a.SourceLines.Start);
     }
 
@@ -236,7 +236,7 @@ internal static class Builder
             unit, c.Format,
             ParseLimit(c.LowerLimit), ParseLimit(c.UpperLimit), c.ExtLowerLimit, c.ExtUpperLimit,
             isWritable, accessSource, conversion,
-            new AcquisitionSuitability(total, ctx.MaxOdtEntrySizeDaq),
+            new AcquisitionSuitability(total, ctx.MaxOdtEntrySizeDaq, segments.Count > 0),
             axis, comment: c.LongIdentifier, notes, c.SourceLines.Start);
     }
 
@@ -321,7 +321,9 @@ internal static class Builder
         }
 
         // §5.5-2：未声明就按类别推断，且必须把"推断"说出口——不得静默当可写。
-        notes.Add(new ValueNote(MissingCause.AccessBlocked,
+        // T21 F4（T22 收口）：推断提醒与"被挡"分 cause——UI 按 AccessBlocked 过滤
+        // "被挡"时不再被全量推断 note 命中（真机 2391 条全是推断）。
+        notes.Add(new ValueNote(MissingCause.AccessInferred,
             $"object '{name}': access rights undeclared, inferred by category " +
             $"({(inferredWritable ? "characteristic = writable" : "measurement/axis = read-only")}); " +
             "confirm before writing (spec §5.5-2)",

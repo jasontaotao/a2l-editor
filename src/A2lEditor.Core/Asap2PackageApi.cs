@@ -12,6 +12,7 @@ public enum CrossCheckKind
     MaxCtoPgmZero,          // §4.5: PGM 的 MAX_CTO_PGM=0（生成缺陷）
     CanIdBeyond29Bits,      // §4.7-b: CAN ID 超 29 位
     SegmentPageMismatch,    // §4.7-c: SEGMENT 2 页 vs PAG.MAX_SEGMENTS=1
+    AddressMappingOverflow, // §4.8: ADDRESS_MAPPING 基址+长度溢出 64 位（T18 parked，T22 收）
     MissingAddress,
 }
 
@@ -130,6 +131,36 @@ public static class Asap2PackageApi
                     $"{seg.NumberOfPages} pages but PAG declares MAX_SEGMENTS={pag.MaxSegments} " +
                     $"(line {pag.MaxSegmentsLine}); A2L 原样保留，不悄悄改值 (spec §4.7-c)",
                     new[] { seg.NumberOfPagesLine, pag.MaxSegmentsLine }, ErrorSeverity.Warning));
+            }
+        }
+
+        // T18 parked 承接（T22 收口）：ADDRESS_MAPPING 基址+长度溢出 64 位是文件
+        // 自相矛盾的病态映射——XcpAddressMap.TryTranslate 对它拒绝翻译（不说谎），
+        // 解析期在这里一次性报提醒；模型原样保留，不裁剪不改写（§4.8）。
+        // XcpAddressMapping 未带 token 行号（T18 record 形状），定位靠消息文本，
+        // 后续如需行号随映射行号字段一并加。
+        foreach (var module in doc.Modules)
+        {
+            // 两个来源都扫：模块级 IF_DATA XCP 的 SEGMENT（解析器白名单内可出现）
+            // 与 MEMORY_SEGMENT 内嵌份（真机形态，a2l 845-856）。
+            var xcpSources = new List<XcpIfData>();
+            if (module.IfDataXcp is { } moduleXcp) xcpSources.Add(moduleXcp);
+            foreach (var sm in module.MemorySegmentList)
+                if (sm.IfDataXcp is { } embedded) xcpSources.Add(embedded);
+            foreach (var xcp in xcpSources)
+        foreach (var seg in xcp.Segments)
+        foreach (var map in seg.Mappings)
+        {
+            if (map.Length == 0) continue;
+            if (map.LogicalAddress <= ulong.MaxValue - map.Length &&
+                map.PhysicalAddress <= ulong.MaxValue - map.Length)
+                continue;
+            notes.Add(new ValidationNote(
+                CrossCheckKind.AddressMappingOverflow,
+                $"ADDRESS_MAPPING in SEGMENT {seg.Number}: base 0x{map.LogicalAddress:X16}/0x{map.PhysicalAddress:X16} " +
+                $"+ length 0x{map.Length:X} overflows the 64-bit address space; mapping kept verbatim, " +
+                "translation refuses it (spec §4.8)",
+                Array.Empty<int>(), ErrorSeverity.Warning));
             }
         }
 

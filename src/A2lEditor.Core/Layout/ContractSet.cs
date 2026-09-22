@@ -16,6 +16,7 @@ public sealed class ContractSet
 
     public ContractSet(A2lDocument doc)
     {
+        Document = doc;
         var all = new List<ValueContract>();
         var byName = new Dictionary<string, ValueContract>(StringComparer.Ordinal);
         foreach (var module in doc.Modules)
@@ -38,6 +39,9 @@ public sealed class ContractSet
         if (!byName.ContainsKey(contract.ObjectName))
             byName.Add(contract.ObjectName, contract);
     }
+
+    /// <summary>原文档引用（S1-T22 反查索引按模块遍历对象时复用，不复制第二份模型）。</summary>
+    public A2lDocument Document { get; }
 
     /// <summary>按对象名取合同；找不到抛 KeyNotFoundException（编程错误口）。</summary>
     public ValueContract this[string objectName] =>
