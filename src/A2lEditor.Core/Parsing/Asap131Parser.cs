@@ -610,7 +610,12 @@ public sealed class Asap131Parser
     private A2lCompuMethod ParseCompuMethod()
     {
         int startLine = Current.Line;
-        var name = ConsumeWordOrEmpty();
+        // S1-T10 ledger 防御：名字槽不能吃掉 /end（畸形头部双坏时保护块边界）；
+        // 不动共享的 ConsumeWordOrEmpty，就地内联守卫。
+        var name = Current.Kind is TokenKind.Keyword or TokenKind.Identifier &&
+                   !Current.Text.Equals("/end", StringComparison.OrdinalIgnoreCase) &&
+                   !Current.Text.Equals("/begin", StringComparison.OrdinalIgnoreCase)
+            ? Consume().Text : "<error>";
         string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
         // 换算类型是关键字（RAT_FUNC/IDENTICAL/TAB_VERB/TAB_INH/TAB_NOINTP）：
         // Keyword 与 Identifier 都得接受，否则整块头部错位且零警告。
@@ -624,7 +629,9 @@ public sealed class Asap131Parser
 
         var coeffs = new double[6];
         var body = new StringBuilder();
-        while (!(Current.Kind == TokenKind.Keyword && Current.Text == "/end") &&
+        // S1-T10 ledger 防御：/end 大小写不敏感（与 type 槽同一套比较），大小写变形不再漏出循环。
+        while (!(Current.Kind == TokenKind.Keyword &&
+                 Current.Text.Equals("/end", StringComparison.OrdinalIgnoreCase)) &&
                Current.Kind != TokenKind.Eof)
         {
             if (TryConsumeKeyword("COEFFS") || TryConsumeKeyword("COEFFS_LINEAR"))
@@ -634,14 +641,24 @@ public sealed class Asap131Parser
                     if (double.TryParse(Consume().Text, NumberStyles.Float,
                             CultureInfo.InvariantCulture, out var d)) coeffs[i] = d;
             }
-            else { body.Append(Current.Text).Append(' '); Consume(); }   // Task 10 收口成 UnsupportedBody
+            else { body.Append(TailText(Current)).Append(' '); Consume(); }   // S1-T10: 收口成 UnsupportedBody
         }
         if (Current.Kind == TokenKind.Eof)
             _errors.Add(Error("Unterminated COMPU_METHOD", ErrorSeverity.Error));
         TryConsumeKeyword("/end");
+
+        // S1-T10: 未建模换算表体（TAB_VERB/TAB_INH 等）原样保真 + 报警，绝不静默吃
+        //（spec §4.8/§5.3-3）。UnsupportedBody 是"可复现的近似原文"——lexer 已去引号/
+        // 反转义，写回时用同一套 escaper 重新加引号；逐字节原文由 Task 11 的对象级
+        // SourceText 负责，两者别混。
+        var unsupportedBody = body.Length > 0 ? body.ToString().Trim() : null;
+        if (unsupportedBody is not null)
+            _errors.Add(Error(
+                $"COMPU_METHOD {name}: conversion body of type {type} not modelled, preserved verbatim",
+                ErrorSeverity.Warning));
         return new A2lCompuMethod(name, longId, type, fmt, unit,
             coeffs[0], coeffs[1], coeffs[2], coeffs[3], coeffs[4], coeffs[5],
-            new LineRange(startLine, Current.Line));
+            new LineRange(startLine, Current.Line), unsupportedBody);
     }
 
     private A2lRecordLayout ParseRecordLayout()

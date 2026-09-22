@@ -322,7 +322,16 @@ public sealed class A2lDocumentWriter
         sw.Write(' ');
         WriteEscapedString(sw, c.Unit);
         sw.WriteLine();
-        if (!string.IsNullOrEmpty(c.ConversionType) &&
+
+        // S1-T10: 未建模换算表体原样贴出（UnsupportedBody 非空 ⇔ 表体未建模），并跳过
+        // COEFFS 分支——它对 TAB_VERB/TAB_INH 会写出一串语义错误的 0。贴出的内容是
+        // "可复现的近似原文"（重新加引号还原），逐字节原文由 Task 11 的对象级
+        // SourceText 负责，两者别混。
+        if (c.UnsupportedBody is { Length: > 0 })
+        {
+            sw.WriteLine(c.UnsupportedBody);
+        }
+        else if (!string.IsNullOrEmpty(c.ConversionType) &&
             c.ConversionType != "IDENTICAL" &&
             c.ConversionType != "TAB_NOINTP" &&
             c.ConversionType != "TAB_VERB")
