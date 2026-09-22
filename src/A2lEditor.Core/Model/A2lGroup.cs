@@ -14,7 +14,9 @@ public sealed record A2lGroup(
     IReadOnlyList<string> RefCharacteristics,
     LineRange SourceLines,
     IReadOnlyList<A2lGroup>? SubGroups = null,      // 自带 REF_* 的 SUB_GROUP（null 视为空）
-    IReadOnlyList<string>? RefGroups = null)        // 真机形状：SUB_GROUP 里那一串子组名（null 视为空）
+    IReadOnlyList<string>? RefGroups = null,
+    string? SourceText = null,
+    string? BodyTail = null)        // 真机形状：SUB_GROUP 里那一串子组名（null 视为空）
 {
     // 递归展平（含本层）：Diff/Merge 比较用，SUB_GROUP 里的 refs 不能漏。
     // 返回类型用 IReadOnlyList（仍是 IEnumerable<string>）：A2lMergeService.DeepEquals

@@ -8,6 +8,7 @@ namespace A2lEditor.Core.Model;
 /// (MaxNumberOfAxisPoints = point count; AxisPtsRef = referenced AXIS_PTS object).
 /// BodyTail keeps unmodeled tokens/blocks verbatim so the semantic emit path never
 /// silently drops content (spec §4.8 / §8.3).
+/// S1-T11: SourceText 是整块原文（/begin…/end）；未编辑对象语义 emit 时原样输出。
 /// </summary>
 public sealed record A2lAxisDescr(
     string Attribute,
@@ -20,8 +21,10 @@ public sealed record A2lAxisDescr(
     string? Deposit = null,
     string? AxisPtsRef = null,
     string? Format = null,
-    IReadOnlyList<string>? BodyTail = null)
+    IReadOnlyList<string>? BodyTail = null,
+    string? SourceText = null)
 {
     /// <summary>解析器未建模的尾巴 token/子块（恒非空，保持位置参数兼容）。</summary>
-    public IReadOnlyList<string> BodyTailList => BodyTail ?? Array.Empty<string>();
+    public IReadOnlyList<string> BodyTail { get; init; } =
+        BodyTail ?? Array.Empty<string>();
 }

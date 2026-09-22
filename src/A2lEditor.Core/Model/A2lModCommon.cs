@@ -6,4 +6,6 @@ public sealed record A2lModCommon(
     ulong? DataSize,
     A2lByteOrder? AlignmentByteOrder,
     ulong? AlignmentOffset,
-    LineRange SourceLines);
+    LineRange SourceLines,
+    string? SourceText = null,
+    string? BodyTail = null);

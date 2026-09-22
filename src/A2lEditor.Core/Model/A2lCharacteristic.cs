@@ -8,6 +8,7 @@ namespace A2lEditor.Core.Model;
 /// 真机书写序（S1-T4）：Type EcuAddress RecordLayout [MaxDiff] [Conversion] LowerLimit UpperLimit——
 /// 字段声明序保持模型语义序，书写序由 Asap131Parser 负责翻译。
 /// S1-T9b：内嵌 AXIS_DESCR 子块归回所属对象（MAP 恰 2 个、CURVE 1 个），
+/// S1-T11：SourceText 是整块原文（/begin…/end）；未编辑对象语义 emit 时原样输出。
 /// MATRIX_DIM 是 VAL_BLK 元素数的唯一来源；FORMAT 是对象级显示格式
 /// （Task 11b 的属性口子，本任务先保证不被吃丢）；BodyTail 保未建模尾巴。
 /// </summary>
@@ -26,7 +27,8 @@ public sealed record A2lCharacteristic(
     IReadOnlyList<A2lAxisDescr>? AxisDescrs = null,
     uint[]? MatrixDim = null,
     string? Format = null,
-    IReadOnlyList<string>? BodyTail = null)
+    IReadOnlyList<string>? BodyTail = null,
+    string? SourceText = null)
 {
     /// <summary>内嵌 AXIS_DESCR（恒非空，保持位置参数兼容）。</summary>
     public IReadOnlyList<A2lAxisDescr> AxisDescrs { get; init; } =

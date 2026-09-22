@@ -60,27 +60,7 @@ public sealed class A2lDocumentWriter
         // v0.3: MOD_COMMON block (per project, if present)
         if (doc.ModCommon is not null)
         {
-            sw.Write("/begin MOD_COMMON ");
-            StringLiteralEscaper.EmitMultiLine(sw, doc.ModCommon.Comment);
-            sw.Write(' ');
-            sw.Write("BYTE_ORDER ");
-            sw.WriteLine(doc.ModCommon.ByteOrder == A2lByteOrder.MSB_LAST ? "MSB_LAST" : "MSB_FIRST");
-            if (doc.ModCommon.DataSize.HasValue)
-            {
-                sw.Write(" DATA_SIZE ");
-                sw.WriteLine(doc.ModCommon.DataSize.Value);
-            }
-            if (doc.ModCommon.AlignmentByteOrder.HasValue)
-            {
-                sw.Write(" ALIGNMENT_BYTE_ORDER ");
-                sw.WriteLine(doc.ModCommon.AlignmentByteOrder.Value == A2lByteOrder.MSB_LAST ? "MSB_LAST" : "MSB_FIRST");
-            }
-            if (doc.ModCommon.AlignmentOffset.HasValue)
-            {
-                sw.Write(" ALIGNMENT_OFFSET ");
-                sw.WriteLine(doc.ModCommon.AlignmentOffset.Value);
-            }
-            sw.WriteLine("/end MOD_COMMON");
+            WriteModCommon(sw, doc.ModCommon);
         }
 
         // v0.21 B1: 未建模块原样 emit（仅语义路径；RawText 短路不受影响）。
@@ -95,6 +75,20 @@ public sealed class A2lDocumentWriter
         }
 
         sw.WriteLine("/end PROJECT");
+    }
+
+    // S1-T11（spec §8.3）冻结写回规则：SourceText 非空 → 整块原文输出；否则走
+    // 语义 emit，emit 完贴回 BodyTail。被编辑的对象由编辑入口把 SourceText 置 null。
+    private static bool TryWriteSourceText(TextWriter sw, string? sourceText)
+    {
+        if (sourceText is not { Length: > 0 }) return false;
+        sw.WriteLine(sourceText);
+        return true;
+    }
+
+    private static void WriteBodyTail(TextWriter sw, string? bodyTail)
+    {
+        if (!string.IsNullOrEmpty(bodyTail)) sw.WriteLine(bodyTail);
     }
 
     private static void WriteEscapedString(TextWriter sw, string? s)
@@ -112,8 +106,41 @@ public sealed class A2lDocumentWriter
         _ => 31,
     };
 
+    private static void WriteModCommon(TextWriter sw, A2lModCommon mc)
+    {
+        // S1-T11: 未编辑的 MOD_COMMON 整块原文输出。
+        if (TryWriteSourceText(sw, mc.SourceText)) return;
+        sw.Write("/begin MOD_COMMON ");
+        StringLiteralEscaper.EmitMultiLine(sw, mc.Comment);
+        sw.Write(' ');
+        sw.Write("BYTE_ORDER ");
+        sw.WriteLine(mc.ByteOrder == A2lByteOrder.MSB_LAST ? "MSB_LAST" : "MSB_FIRST");
+        if (mc.DataSize.HasValue)
+        {
+            sw.Write(" DATA_SIZE ");
+            sw.WriteLine(mc.DataSize.Value);
+        }
+        if (mc.AlignmentByteOrder.HasValue)
+        {
+            sw.Write(" ALIGNMENT_BYTE_ORDER ");
+            sw.WriteLine(mc.AlignmentByteOrder.Value == A2lByteOrder.MSB_LAST ? "MSB_LAST" : "MSB_FIRST");
+        }
+        if (mc.AlignmentOffset.HasValue)
+        {
+            sw.Write(" ALIGNMENT_OFFSET ");
+            sw.WriteLine(mc.AlignmentOffset.Value);
+        }
+        WriteBodyTail(sw, mc.BodyTail);
+        sw.WriteLine("/end MOD_COMMON");
+    }
+
     private static void WriteModule(TextWriter sw, A2lModule module)
     {
+        // S1-T11 说明：MODULE 的 SourceText 已随模型捕获，但这里不做模块级
+        // 整块短路——模块是容器，其子对象可被编辑入口（WithEditedAddress / 合并）
+        // 单独替换，而模块级没有对应的编辑入口去清 SourceText；短路会静默
+        // 掩盖子对象编辑（正是 §13 风险表那一格）。保真由子对象各自的
+        // SourceText/BodyTail 承担。
         sw.Write("/begin MODULE ");
         sw.Write(module.Name);
         sw.Write(' ');
@@ -162,6 +189,7 @@ public sealed class A2lDocumentWriter
     // 走 ub.RawText 原样 emit（Task 13 前不建模 XCP）。
     private static void WriteMemorySegment(TextWriter sw, A2lMemorySegment s)
     {
+        if (TryWriteSourceText(sw, s.SourceText)) return;
         sw.WriteLine("/begin MEMORY_SEGMENT");
         sw.Write("  ");
         sw.Write(s.Name);
@@ -192,11 +220,14 @@ public sealed class A2lDocumentWriter
         {
             sw.WriteLine(ub.RawText);
         }
+        WriteBodyTail(sw, s.BodyTail);
         sw.WriteLine("/end MEMORY_SEGMENT");
     }
 
     private static void WriteMeasurement(TextWriter sw, A2lMeasurement m)
     {
+        // S1-T11: 未编辑 → 整块原文（FORMAT 等未建模属性原样保留）。
+        if (TryWriteSourceText(sw, m.SourceText)) return;
         sw.Write("/begin MEASUREMENT ");
         sw.Write(m.Name);
         sw.Write(' ');
@@ -220,11 +251,14 @@ public sealed class A2lDocumentWriter
             else { sw.Write("0x"); sw.Write(m.EcuAddress.ToString("X")); }
         }
         sw.WriteLine();
+        WriteBodyTail(sw, m.BodyTail);
         sw.WriteLine("/end MEASUREMENT");
     }
 
     private static void WriteCharacteristic(TextWriter sw, A2lCharacteristic c)
     {
+        // S1-T11: 未编辑 → 整块原文。
+        if (TryWriteSourceText(sw, c.SourceText)) return;
         sw.Write("/begin CHARACTERISTIC ");
         sw.Write(c.Name);
         sw.Write(' ');
@@ -261,6 +295,8 @@ public sealed class A2lDocumentWriter
 
     private static void WriteAxisPts(TextWriter sw, A2lAxisPts a)
     {
+        // S1-T11: 未编辑 → 整块原文；编辑过 → 语义 emit + BodyTail 贴回。
+        if (TryWriteSourceText(sw, a.SourceText)) return;
         sw.Write("/begin AXIS_PTS ");
         sw.Write(a.Name);
         sw.Write(' ');
@@ -281,6 +317,7 @@ public sealed class A2lDocumentWriter
         sw.Write(' ');
         sw.Write(a.UpperLimit);
         sw.WriteLine();
+        WriteBodyTail(sw, a.BodyTail);
         sw.WriteLine("/end AXIS_PTS");
     }
 
@@ -353,6 +390,8 @@ public sealed class A2lDocumentWriter
 
     private static void WriteRecordLayout(TextWriter sw, A2lRecordLayout r)
     {
+        // S1-T11: 未编辑 → 整块原文。
+        if (TryWriteSourceText(sw, r.SourceText)) return;
         sw.Write("/begin RECORD_LAYOUT ");
         sw.WriteLine(r.Name);
         foreach (var entry in r.Entries)
@@ -379,11 +418,14 @@ public sealed class A2lDocumentWriter
             }
             sw.WriteLine();
         }
+        WriteBodyTail(sw, r.BodyTail);
         sw.WriteLine("/end RECORD_LAYOUT");
     }
 
     private static void WriteGroup(TextWriter sw, A2lGroup g)
     {
+        // S1-T11: 未编辑 → 整块原文（SUB_GROUP/REF_* 一并保留）。
+        if (TryWriteSourceText(sw, g.SourceText)) return;
         sw.Write("/begin GROUP ");
         sw.Write(g.Name);
         sw.Write(' ');
@@ -411,6 +453,7 @@ public sealed class A2lDocumentWriter
                 sw.WriteLine(" /end SUB_GROUP");
             }
         }
+        WriteBodyTail(sw, g.BodyTail);
         sw.WriteLine("/end GROUP");
     }
 
@@ -433,6 +476,8 @@ public sealed class A2lDocumentWriter
 
     private static void WriteAxisDescr(TextWriter sw, A2lAxisDescr a)
     {
+        // S1-T11: 未编辑 → 整块原文。
+        if (TryWriteSourceText(sw, a.SourceText)) return;
         sw.Write("/begin AXIS_DESCR ");
         WriteAxisAttribute(sw, a.Attribute);
         sw.Write(' ');
@@ -450,7 +495,7 @@ public sealed class A2lDocumentWriter
         if (a.Format is not null) { sw.Write(" FORMAT "); WriteEscapedString(sw, a.Format); }
         if (a.AxisPtsRef is not null) { sw.Write(" AXIS_PTS_REF "); sw.Write(a.AxisPtsRef); }
         sw.WriteLine();
-        WriteBodyTail(sw, a.BodyTailList);
+        WriteBodyTail(sw, a.BodyTail);
         sw.WriteLine("/end AXIS_DESCR");
     }
 

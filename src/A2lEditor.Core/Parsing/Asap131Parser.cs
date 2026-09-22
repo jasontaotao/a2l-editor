@@ -52,6 +52,69 @@ public sealed class Asap131Parser
         return new A2lUnknownBlock(blockType, raw.TrimEnd(), new LineRange(startLine, Current.Line));
     }
 
+    // S1-T11: 与 CaptureRawBlock 同源，但服务于"已建模对象"——把整块原文留在
+    // 模型里，语义保存才不至于销毁未建模属性（spec §8.3）。起点取 /begin 坐标，
+    // Current 必须已越过 "/end BLOCK_NAME"。
+    private string CaptureObjectRaw(int beginLine, int beginCol)
+    {
+        int start = OffsetOf(beginLine, beginCol);
+        int end = Current.Kind == TokenKind.Eof ? _rawText.Length : OffsetOf(Current.Line, Current.Column);
+        return _rawText.Substring(start, Math.Clamp(end - start, 0, _rawText.Length - start)).TrimEnd();
+    }
+
+    // S1-T11: 未建模尾巴——token 拼行、原样子块独立成行，存成单串（spec §8.3
+    // 的简单口径，与 Task 10 的 UnsupportedBody 同一手法；写回时整段 WriteLine）。
+    private static string? JoinTail(List<string> tail)
+    {
+        if (tail.Count == 0) return null;
+        var sb = new StringBuilder();
+        var line = new List<string>();
+        void Flush()
+        {
+            if (line.Count == 0) return;
+            if (sb.Length > 0) sb.Append('\n');
+            sb.Append(string.Join(" ", line));
+            line.Clear();
+        }
+        foreach (var entry in tail)
+        {
+            if (entry.Contains('\n'))
+            {
+                Flush();
+                if (sb.Length > 0) sb.Append('\n');
+                sb.Append(entry);
+            }
+            else
+            {
+                line.Add(entry);
+            }
+        }
+        Flush();
+        return sb.ToString();
+    }
+
+    // S1-T11: 对象体里模型没吃的 token/子块——原样进尾巴，绝不静默吃。
+    // /begin 子块走 SkipToMatchingEnd + CaptureRawBlock 保结构（Task 10 同手法）。
+    private void ConsumeUnmodeledTail(List<string> tail)
+    {
+        while (Current.Kind != TokenKind.Eof &&
+               !(Current.Kind == TokenKind.Keyword && Current.Text == "/end"))
+        {
+            if (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
+            {
+                int beginLine = Current.Line, beginCol = Current.Column;
+                Consume();
+                var sub = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
+                    ? Consume().Text : "?";
+                _errors.Add(Error($"Unknown block {sub}, preserved verbatim", ErrorSeverity.Warning));
+                SkipToMatchingEnd();
+                tail.Add(CaptureRawBlock(sub, beginLine, beginCol).RawText);
+                continue;
+            }
+            tail.Add(TailText(Consume()));
+        }
+    }
+
     public static ParseResult<A2lDocument> ParseText(string text)
     {
         var p = new Asap131Parser(text);
@@ -130,7 +193,7 @@ public sealed class Asap131Parser
                     Consume(); // /begin
                     if (TryConsumeKeyword("MOD_COMMON"))
                     {
-                        modCommon = ParseModCommonBody();
+                        modCommon = ParseModCommonBody(beginLine, beginCol);
                     }
                     else
                     {
@@ -145,11 +208,15 @@ public sealed class Asap131Parser
                 }
 
                 // MODULE blocks
-                while (TryConsumeKeyword("/begin") && TryConsumeKeyword("MODULE"))
+                while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
                 {
+                    int moduleBeginLine = Current.Line, moduleBeginCol = Current.Column;  // S1-T11
+                    Consume();
+                    if (!TryConsumeKeyword("MODULE")) break;  // 与原 while 短路一致
                     var module = ParseModule(out var moduleRange);
-                    modules.Add(module);
                     TryConsumeKeyword("/end");
+                    // S1-T11: MODULE 整块原文随模型走（spec §8.3 对象级保真的模块级数据）。
+                    modules.Add(module with { SourceText = CaptureObjectRaw(moduleBeginLine, moduleBeginCol) });
                 }
 
                 // v0.3 PATCH: if a MODULE-level MOD_COMMON was found (v1.61 layout like
@@ -229,22 +296,22 @@ public sealed class Asap131Parser
                 switch (blockName)
                 {
                     case "MEASUREMENT":
-                        measurements.Add(ParseMeasurement());
+                        measurements.Add(ParseMeasurement(beginLine, beginCol));
                         break;
                     case "CHARACTERISTIC":
-                        characteristics.Add(ParseCharacteristic());
+                        characteristics.Add(ParseCharacteristic(beginLine, beginCol));
                         break;
                     case "AXIS_PTS":
-                        axisPts.Add(ParseAxisPts());
+                        axisPts.Add(ParseAxisPts(beginLine, beginCol));
                         break;
                     case "COMPU_METHOD":
                         compuMethods.Add(ParseCompuMethod());
                         break;
                     case "RECORD_LAYOUT":
-                        recordLayouts.Add(ParseRecordLayout());
+                        recordLayouts.Add(ParseRecordLayout(beginLine, beginCol));
                         break;
                     case "GROUP":
-                        groups.Add(ParseGroup());
+                        groups.Add(ParseGroup(beginLine, beginCol));
                         break;
                     case "MOD_PAR":
                     {
@@ -261,11 +328,11 @@ public sealed class Asap131Parser
                         // legacy layout, e.g. samples/BmsModel.a2l). Bubbles up to Parse() via
                         // _moduleModCommon so doc.ModCommon is populated. PROJECT-level MOD_COMMON
                         // wins precedence (set first by Parse()).
-                        _moduleModCommon = ParseModCommonBody();
+                        _moduleModCommon = ParseModCommonBody(beginLine, beginCol);
                         break;
                     }
                     case "AXIS_DESCR":
-                        axisDescr.Add(ParseAxisDescr());
+                        axisDescr.Add(ParseAxisDescr(beginLine, beginCol));
                         break;
                     case "USER_RIGHTS":
                         userRights.Add(ParseUserRights());
@@ -372,9 +439,12 @@ public sealed class Asap131Parser
             SkipToMatchingEnd();
             ifData.Add(CaptureRawBlock(bname, bl, bc));
         }
+        var bodyTail = new List<string>();   // S1-T11: 标志/IF_DATA 之外的未建模项
+        ConsumeUnmodeledTail(bodyTail);
         TryConsumeKeyword("/end");
         return new A2lMemorySegment(name, longId, memType, bank, dist, addr, size, tail,
-            new LineRange(beginLine, Current.Line), ifData);
+            new LineRange(beginLine, Current.Line), ifData,
+            CaptureObjectRaw(beginLine, beginCol), JoinTail(bodyTail));
     }
 
     // S1-T5: 位置项助手 —— 只在 token 类型匹配时消费；不匹配交空值，由调用方
@@ -400,7 +470,7 @@ public sealed class Asap131Parser
     // v0.3 PATCH: shared MOD_COMMON body parser. Used by both PROJECT-level (Parse())
     // and MODULE-level (ParseModule()) contexts. Assumes the leading "MOD_COMMON" token
     // has already been consumed by the caller.
-    private A2lModCommon ParseModCommonBody()
+    private A2lModCommon ParseModCommonBody(int beginLine, int beginCol)
     {
         int mcStartLine = Current.Line;
         string mcComment = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
@@ -441,12 +511,15 @@ public sealed class Asap131Parser
             if (Current.Kind == TokenKind.Number && ulong.TryParse(Consume().Text, out var ao))
                 alignmentOffset = ao;
         }
+        var mcTail = new List<string>();
+        ConsumeUnmodeledTail(mcTail);   // S1-T11: ALIGNMENT_FLOAT 等未建模项原样保留
         TryConsumeKeyword("/end");
         return new A2lModCommon(mcComment, byteOrder, dataSize, alignmentByteOrder, alignmentOffset,
-            new LineRange(mcStartLine, Current.Line));
+            new LineRange(mcStartLine, Current.Line),
+            CaptureObjectRaw(beginLine, beginCol), JoinTail(mcTail));
     }
 
-    private A2lMeasurement ParseMeasurement()
+    private A2lMeasurement ParseMeasurement(int beginLine, int beginCol)
     {
         int startLine = Current.Line;
         string name;
@@ -484,13 +557,18 @@ public sealed class Asap131Parser
             }
         }
 
+        // S1-T11: ECU_ADDRESS 之后模型没吃的部分（FORMAT / EXTENDED_LIMITS / …）
+        // 原样进尾巴——语义保存不再销毁未建模属性（spec §8.3）。
+        var tail = new List<string>();
+        ConsumeUnmodeledTail(tail);
         TryConsumeKeyword("/end");
         return new A2lMeasurement(name, longId, dataType, compuMethod,
             resolution, accuracy, lowerLimit, upperLimit, ecuAddress,
-            new LineRange(startLine, Current.Line), ecuAddressText);
+            new LineRange(startLine, Current.Line), ecuAddressText,
+            CaptureObjectRaw(beginLine, beginCol), JoinTail(tail));
     }
 
-    private A2lCharacteristic ParseCharacteristic()
+    private A2lCharacteristic ParseCharacteristic(int beginLine, int beginCol)
     {
         int startLine = Current.Line;
         var name = Current.Kind == TokenKind.Identifier ? Consume().Text : "<error>";
@@ -542,10 +620,11 @@ public sealed class Asap131Parser
             tail.AxisDescrs,
             tail.MatrixDim.Count > 0 ? tail.MatrixDim.ToArray() : null,
             tail.Format,
-            tail.BodyTail.Count > 0 ? tail.BodyTail : null);
+            tail.BodyTail.Count > 0 ? tail.BodyTail : null,
+            CaptureObjectRaw(beginLine, beginCol));
     }
 
-    private A2lAxisPts ParseAxisPts()
+    private A2lAxisPts ParseAxisPts(int beginLine, int beginCol)
     {
         int startLine = Current.Line;
         var name = Current.Kind == TokenKind.Identifier ? Consume().Text : "<error>";
@@ -577,9 +656,12 @@ public sealed class Asap131Parser
         if (Current.Kind == TokenKind.Number) Consume();
         var lo = ParseNumber();
         var hi = ParseNumber();
+        var tail = new List<string>();   // S1-T11: MaxDiff 槽位/FORMAT 等未建模项原样保留
+        ConsumeUnmodeledTail(tail);
         TryConsumeKeyword("/end");
         return new A2lAxisPts(name, longId, recordLayout, addr, inputQty, compuMethod,
-            n, lo, hi, new LineRange(startLine, Current.Line), addrText);
+            n, lo, hi, new LineRange(startLine, Current.Line), addrText,
+            CaptureObjectRaw(beginLine, beginCol), JoinTail(tail));
     }
 
     private A2lAxisPtsX ParseAxisPtsX()
@@ -661,11 +743,12 @@ public sealed class Asap131Parser
             new LineRange(startLine, Current.Line), unsupportedBody);
     }
 
-    private A2lRecordLayout ParseRecordLayout()
+    private A2lRecordLayout ParseRecordLayout(int beginLine, int beginCol)
     {
         int startLine = Current.Line;
         var name = Current.Kind == TokenKind.Identifier ? Consume().Text : "<error>";
         var entries = new List<RecordLayoutEntry>();
+        var tail = new List<string>();   // S1-T11: 模型没吃的行原样保留
         while (!(Current.Kind == TokenKind.Keyword && Current.Text == "/end"))
         {
             if (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Keyword)
@@ -693,13 +776,14 @@ public sealed class Asap131Parser
                 }
                 entries.Add(new RecordLayoutEntry(kw, pos, dt, idx, addr, indexIncr, indexDecr));
             }
-            else Consume();
+            else tail.Add(TailText(Consume()));
         }
         TryConsumeKeyword("/end");
-        return new A2lRecordLayout(name, entries, new LineRange(startLine, Current.Line));
+        return new A2lRecordLayout(name, entries, new LineRange(startLine, Current.Line),
+            CaptureObjectRaw(beginLine, beginCol), JoinTail(tail));
     }
 
-    private A2lGroup ParseGroup()
+    private A2lGroup ParseGroup(int beginLine, int beginCol)
     {
         int startLine = Current.Line;
         // "Root" 这种组名会被 lexer 判成 ROOT 关键字（OrdinalIgnoreCase）；
@@ -745,9 +829,12 @@ public sealed class Asap131Parser
                 string.Equals(Current.Text, "SUB_GROUP", StringComparison.OrdinalIgnoreCase))
                 Consume();
         }
+        var tail = new List<string>();   // S1-T11
+        ConsumeUnmodeledTail(tail);
         TryConsumeKeyword("/end");
         return new A2lGroup(name, longId, isRoot, refMeasurements, refCharacteristics,
-            new LineRange(startLine, Current.Line), subGroups, refGroups);
+            new LineRange(startLine, Current.Line), subGroups, refGroups,
+            CaptureObjectRaw(beginLine, beginCol), JoinTail(tail));
     }
 
     // S1-T9：SUB_GROUP 两种形态都要活——
@@ -804,7 +891,7 @@ public sealed class Asap131Parser
         return false;
     }
 
-    private A2lAxisDescr ParseAxisDescr()
+    private A2lAxisDescr ParseAxisDescr(int beginLine, int beginCol)
     {
         int startLine = Current.Line;
         // S1-T9b: 真机 attribute 是 COM_AXIS 这类词（不在 lexer 关键字表 →
@@ -843,14 +930,14 @@ public sealed class Asap131Parser
                 break;
             if (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
             {
-                int beginLine = Current.Line, beginCol = Current.Column;
+                int subLine = Current.Line, subCol = Current.Column;
                 Consume();
                 var sub = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
                     ? Consume().Text : "?";
                 _errors.Add(Error($"Unknown block {sub}, preserved verbatim (inside AXIS_DESCR)",
                     ErrorSeverity.Warning));
                 SkipToMatchingEnd();
-                tail.Add(CaptureRawBlock(sub, beginLine, beginCol).RawText);
+                tail.Add(CaptureRawBlock(sub, subLine, subCol).RawText);
                 continue;
             }
             if (IsTailKeyword("EXTENDED_LIMITS"))
@@ -888,7 +975,8 @@ public sealed class Asap131Parser
         ConsumeBlockName("AXIS_DESCR");
         return new A2lAxisDescr(attribute, inputQty, conversion, maxAxis, lower, upper,
             new LineRange(startLine, Current.Line), deposit, axisPtsRef, format,
-            tail.Count > 0 ? tail : null);
+            tail.Count > 0 ? tail : null,
+            CaptureObjectRaw(beginLine, beginCol));
     }
 
     // S1-T9b: CHARACTERISTIC 位置参数之后的循环——直到 /end 才返回。
@@ -918,7 +1006,7 @@ public sealed class Asap131Parser
                     : "?";
                 if (blockName.Equals("AXIS_DESCR", StringComparison.OrdinalIgnoreCase))
                 {
-                    tail.AxisDescrs.Add(ParseAxisDescr());
+                    tail.AxisDescrs.Add(ParseAxisDescr(beginLine, beginCol));
                 }
                 else
                 {

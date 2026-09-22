@@ -290,7 +290,8 @@ public partial class MainWindowViewModelTests
             Modules = new[] { ParseDoc(SimpleDocText).Modules[0] with
             {
                 Measurements = new[] { ParseDoc(SimpleDocText).Modules[0].Measurements[0]
-                    with { EcuAddress = 0xABCDUL, EcuAddressText = null } }
+                    // S1-T11: 编辑必须走显式入口清 SourceText，否则原文短路挡住语义 emit。
+                    .WithEditedAddress(0xABCDUL) }
             }}
         };
         mapSvc.Setup(s => s.LoadMapSymbols(@"C:\map\test.map")).Returns(Array.Empty<MapSymbol>());

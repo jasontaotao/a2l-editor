@@ -99,6 +99,9 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("VersionInfo", m.VersionInfo.Select(BuildVersionInfo)),
         new XElement("AxisPtsX", m.AxisPtsX.Select(BuildAxisPtsX)),
         BuildMemorySegments(m.MemorySegments),
+        // S1-T11: 对象级原文保真字段随 XML 往返。
+        m.SourceText is { Length: > 0 } ? new XElement("SourceText", m.SourceText) : null,
+        m.BodyTail is { Length: > 0 } ? new XElement("BodyTailText", m.BodyTail) : null,
         BuildLineRange(m.SourceLines));
 
     // S1-T5: MEMORY_SEGMENT 随 XML/JSON 往返。JSON 走 record 构造器自动映射；
@@ -123,6 +126,8 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
                     new XElement("BlockType", b.BlockType),
                     new XElement("RawText", b.RawText))))
             : null,
+        s.SourceText is { Length: > 0 } ? new XElement("SourceText", s.SourceText) : null,
+        s.BodyTail is { Length: > 0 } ? new XElement("BodyTailText", s.BodyTail) : null,
         BuildLineRange(s.SourceLines));
 
     private static XElement BuildMeasurement(A2lMeasurement v) => new("Measurement",
@@ -135,6 +140,8 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("LowerLimit", v.LowerLimit),
         new XElement("UpperLimit", v.UpperLimit),
         new XElement("EcuAddress", $"0x{v.EcuAddress:X}"),
+        v.SourceText is { Length: > 0 } ? new XElement("SourceText", v.SourceText) : null,
+        v.BodyTail is { Length: > 0 } ? new XElement("BodyTailText", v.BodyTail) : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildCharacteristic(A2lCharacteristic v) => new("Characteristic",
@@ -158,6 +165,7 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         v.BodyTail.Count > 0
             ? new XElement("BodyTail", v.BodyTail.Select(t => new XElement("Token", t)))
             : null,
+        v.SourceText is { Length: > 0 } ? new XElement("SourceText", v.SourceText) : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildAxisPts(A2lAxisPts v) => new("AxisPts",
@@ -170,6 +178,8 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("NumberOfAxisPts", v.NumberOfAxisPts),
         new XElement("LowerLimit", v.LowerLimit),
         new XElement("UpperLimit", v.UpperLimit),
+        v.SourceText is { Length: > 0 } ? new XElement("SourceText", v.SourceText) : null,
+        v.BodyTail is { Length: > 0 } ? new XElement("BodyTailText", v.BodyTail) : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildAxisPtsX(A2lAxisPtsX v) => new("AxisPtsX",
@@ -201,6 +211,8 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
     private static XElement BuildRecordLayout(A2lRecordLayout v) => new("RecordLayout",
         new XElement("Name", v.Name),
         new XElement("Entries", v.Entries.Select(BuildRecordLayoutEntry)),
+        v.SourceText is { Length: > 0 } ? new XElement("SourceText", v.SourceText) : null,
+        v.BodyTail is { Length: > 0 } ? new XElement("BodyTailText", v.BodyTail) : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildRecordLayoutEntry(RecordLayoutEntry e) => new("Entry",
@@ -218,6 +230,8 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("IsRoot", v.IsRoot),
         new XElement("RefMeasurements", v.RefMeasurements.Select(r => new XElement("Ref", r))),
         new XElement("RefCharacteristics", v.RefCharacteristics.Select(r => new XElement("Ref", r))),
+        v.SourceText is { Length: > 0 } ? new XElement("SourceText", v.SourceText) : null,
+        v.BodyTail is { Length: > 0 } ? new XElement("BodyTailText", v.BodyTail) : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildModCommon(A2lModCommon v) => new("ModCommon",
@@ -226,6 +240,8 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         v.DataSize.HasValue ? new XElement("DataSize", v.DataSize.Value) : null,
         v.AlignmentByteOrder.HasValue ? new XElement("AlignmentByteOrder", v.AlignmentByteOrder.Value.ToString()) : null,
         v.AlignmentOffset.HasValue ? new XElement("AlignmentOffset", v.AlignmentOffset.Value) : null,
+        v.SourceText is { Length: > 0 } ? new XElement("SourceText", v.SourceText) : null,
+        v.BodyTail is { Length: > 0 } ? new XElement("BodyTailText", v.BodyTail) : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildAxisDescr(A2lAxisDescr v) => new("AxisDescr",
@@ -239,9 +255,10 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         v.Deposit is not null ? new XElement("Deposit", v.Deposit) : null,
         v.AxisPtsRef is not null ? new XElement("AxisPtsRef", v.AxisPtsRef) : null,
         v.Format is not null ? new XElement("Format", v.Format) : null,
-        v.BodyTailList.Count > 0
-            ? new XElement("BodyTail", v.BodyTailList.Select(t => new XElement("Token", t)))
+        v.BodyTail.Count > 0
+            ? new XElement("BodyTail", v.BodyTail.Select(t => new XElement("Token", t)))
             : null,
+        v.SourceText is { Length: > 0 } ? new XElement("SourceText", v.SourceText) : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildUserRights(A2lUserRights v) => new("UserRights",
@@ -264,6 +281,10 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
     // ---------------------------------------------------------------
     // XML 解析
     // ---------------------------------------------------------------
+
+    // S1-T11: 可选的原文/尾巴文本节点（缺省 null，保持旧文档兼容）。
+    private static string? SourceTextOf(XElement e) => e.Element("SourceText")?.Value;
+    private static string? BodyTailTextOf(XElement e) => e.Element("BodyTailText")?.Value;
 
     private static A2lDocument ParseDoc(XElement root)
     {
@@ -324,7 +345,9 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
 
         return new A2lModule(name, comment, measurements, characteristics, axisPts,
             compuMethods, recordLayouts, groups, modPar, axisDescr, userRights,
-            versionInfo, axisPtsX, sourceLines, null, memorySegments);
+            versionInfo, axisPtsX, sourceLines, null, memorySegments,
+            SourceTextOf(elem),
+            BodyTailTextOf(elem));
     }
 
     private static A2lMemorySegment ParseMemorySegment(XElement e) => new(
@@ -343,7 +366,9 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
                 b.Element("BlockType")?.Value ?? "",
                 b.Element("RawText")?.Value ?? "",
                 new LineRange(0, 0))).ToList()
-            : null);
+            : null,
+        SourceTextOf(e),
+        BodyTailTextOf(e));
 
     private static A2lMeasurement ParseMeasurement(XElement e) => new(
         e.Element("Name")?.Value ?? "",
@@ -355,7 +380,9 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         e.Element("LowerLimit")?.Value ?? "",
         e.Element("UpperLimit")?.Value ?? "",
         ParseHex(e.Element("EcuAddress")?.Value ?? "0"),
-        ParseLineRange(e.Element("SourceLines")));
+        ParseLineRange(e.Element("SourceLines")),
+        SourceText: SourceTextOf(e),
+        BodyTail: BodyTailTextOf(e));
 
     private static A2lCharacteristic ParseCharacteristic(XElement e) => new(
         e.Element("Name")?.Value ?? "",
@@ -374,7 +401,8 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         AxisDescrs: e.Element("AxisDescrs")?.Elements("AxisDescr")
             .Select(ParseAxisDescr).ToList(),
         BodyTail: e.Element("BodyTail")?.Elements("Token")
-            .Select(x => x.Value).ToList());
+            .Select(x => x.Value).ToList(),
+        SourceText: SourceTextOf(e));
 
     private static A2lAxisPts ParseAxisPts(XElement e) => new(
         e.Element("Name")?.Value ?? "",
@@ -386,7 +414,9 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         int.Parse(e.Element("NumberOfAxisPts")?.Value ?? "0", CultureInfo.InvariantCulture),
         e.Element("LowerLimit")?.Value ?? "",
         e.Element("UpperLimit")?.Value ?? "",
-        ParseLineRange(e.Element("SourceLines")));
+        ParseLineRange(e.Element("SourceLines")),
+        SourceText: SourceTextOf(e),
+        BodyTail: BodyTailTextOf(e));
 
     private static A2lAxisPtsX ParseAxisPtsX(XElement e) => new(
         e.Element("Name")?.Value ?? "",
@@ -419,7 +449,8 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         var name = e.Element("Name")?.Value ?? "";
         var entries = e.Element("Entries")
             ?.Elements("Entry").Select(ParseRecordLayoutEntry).ToList() ?? new List<RecordLayoutEntry>();
-        return new A2lRecordLayout(name, entries, ParseLineRange(e.Element("SourceLines")));
+        return new A2lRecordLayout(name, entries, ParseLineRange(e.Element("SourceLines")),
+            SourceTextOf(e), BodyTailTextOf(e));
     }
 
     private static RecordLayoutEntry ParseRecordLayoutEntry(XElement e)
@@ -444,7 +475,9 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         bool.Parse(e.Element("IsRoot")?.Value ?? "false"),
         (e.Element("RefMeasurements")?.Elements("Ref").Select(x => x.Value) ?? Enumerable.Empty<string>()).ToList(),
         (e.Element("RefCharacteristics")?.Elements("Ref").Select(x => x.Value) ?? Enumerable.Empty<string>()).ToList(),
-        ParseLineRange(e.Element("SourceLines")));
+        ParseLineRange(e.Element("SourceLines")),
+        SourceText: SourceTextOf(e),
+        BodyTail: BodyTailTextOf(e));
 
     private static A2lModCommon ParseModCommon(XElement e) => new(
         e.Element("Comment")?.Value ?? "",
@@ -452,7 +485,9 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         e.Element("DataSize") is { } ds ? ulong.Parse(ds.Value, CultureInfo.InvariantCulture) : null,
         e.Element("AlignmentByteOrder") is { } abo ? Enum.Parse<A2lByteOrder>(abo.Value, ignoreCase: true) : null,
         e.Element("AlignmentOffset") is { } ao ? ulong.Parse(ao.Value, CultureInfo.InvariantCulture) : null,
-        ParseLineRange(e.Element("SourceLines")));
+        ParseLineRange(e.Element("SourceLines")),
+        SourceTextOf(e),
+        BodyTailTextOf(e));
 
     private static A2lAxisDescr ParseAxisDescr(XElement e) => new(
         e.Element("Attribute")?.Value ?? "",
@@ -465,7 +500,8 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         e.Element("Deposit")?.Value,
         e.Element("AxisPtsRef")?.Value,
         e.Element("Format")?.Value,
-        e.Element("BodyTail")?.Elements("Token").Select(x => x.Value).ToList());
+        e.Element("BodyTail")?.Elements("Token").Select(x => x.Value).ToList(),
+        SourceTextOf(e));
 
     private static A2lUserRights ParseUserRights(XElement e) => new(
         e.Element("UserId")?.Value ?? "",

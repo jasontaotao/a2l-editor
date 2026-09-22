@@ -18,7 +18,9 @@ public sealed record A2lModule(
     IReadOnlyList<A2lAxisPtsX> AxisPtsX,
     LineRange SourceLines,
     IReadOnlyList<A2lUnknownBlock>? UnknownBlocks = null,
-    IReadOnlyList<A2lMemorySegment>? MemorySegments = null)
+    IReadOnlyList<A2lMemorySegment>? MemorySegments = null,
+    string? SourceText = null,
+    string? BodyTail = null)
 {
     /// <summary>解析器未建模、按源文逐字保留的块（v0.21 B1）。恒非空。</summary>
     public IReadOnlyList<A2lUnknownBlock> UnknownBlockList =>

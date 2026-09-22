@@ -14,4 +14,6 @@ public sealed record A2lMemorySegment(
     ulong Size,
     IReadOnlyList<string> TailFlags,   // 原样存 token 文本（真机是 5 个 "-1"），不猜含义
     LineRange SourceLines,
-    IReadOnlyList<A2lUnknownBlock>? IfDataBlocks = null);  // Task 13 前：内嵌 IF_DATA 先原样保真
+    IReadOnlyList<A2lUnknownBlock>? IfDataBlocks = null,  // Task 13 前：内嵌 IF_DATA 先原样保真
+    string? SourceText = null,
+    string? BodyTail = null);
