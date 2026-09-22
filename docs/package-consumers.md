@@ -15,7 +15,7 @@ pre-commit hook（§11.8）与 `scripts/verify.ps1`。
 | Setup SDK | setup-dotnet@v4, 10.0.x | setup-dotnet@v4, 10.0.x | 一致（本仓库 target net8.0，SDK 10 可编；与开发机工具链一致，同 host 先例） |
 | Restore | `dotnet restore PeakCan.Host.slnx` | `dotnet restore a2l-editor.sln` | 一致 |
 | Build | `-c Release --no-restore` | `-c Release --no-restore` | 一致 |
-| Test + Coverage | 全套件 `--collect:"XPlat Code Coverage"`（--filter 排除 Performance/Manual trait——本仓库无此 trait，不排除） | 全套件 `--collect:"XPlat Code Coverage"`（含 Cli.Tests） | 一致 |
+| Test + Coverage | 全套件 `--collect:"XPlat Code Coverage"` + trx logger（--filter 排除 Performance/Manual trait——本仓库无此 trait，不排除） | 全套件 `--collect:"XPlat Code Coverage"` + trx logger（含 Cli.Tests） | 一致（T24 修复轮补齐 trx logger，保证 artifact 非 null） |
 | 覆盖率闸门 | host 自写聚合脚本（union 各报告，对 host 产品件 ≥70%） | `scripts/verify-coverage.ps1`，主体 = **A2lEditor.Core.Tests 独立报告**，卡 80% line / 70% branch（docs/superpowers/coverage-config.json，spec §11.8） | 结构一致（pwsh 门禁步）；闸门主体不同——本仓库 gate 主体经 T24 实测裁决为 Core.Tests 独立目录（whole-solution XML 按完成序取"最新一份"会随机命中 IntegrationTests 的近 0% 报告误挡，见 scripts/pre-commit 注释与 task-24-report.md） |
 | Pack | host 不打包 nupkg（本仓库 spec §12-6 要求 `dotnet pack`） | `dotnet pack src/A2lEditor.Excel/A2lEditor.Excel.csproj` → `publish/packages` | 本仓库新增（spec §11.9 步骤清单要求 pack 步）；pack 主体 = 唯一有 PackageId 的 PeakCan.ASAP2.Excel（T7 拆出） |
 | Artifacts | upload-artifact@v4：trx + coverage | 相同两份 | 一致 |

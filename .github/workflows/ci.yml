@@ -43,7 +43,7 @@ jobs:
       # coverlet.collector PackageReference is present in Core/App/Cli test
       # projects; Integration/Excel runs contribute no XML (by design).
       - name: Test + Coverage
-        run: dotnet test a2l-editor.sln -c Release --no-build --nologo --collect:"XPlat Code Coverage" --results-directory TestResults
+        run: dotnet test a2l-editor.sln -c Release --no-build --nologo --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --results-directory TestResults
 
       # Deterministic coverage gate subject: A2lEditor.Core.Tests' own report
       # (single product module; whole-solution XML selection is completion-order

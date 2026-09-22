@@ -14,18 +14,23 @@ REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
 # 1) Full suite, no coverage (fast): enforces every test project incl. Cli.Tests.
+#    set -e aborts the script (nonzero exit) on a failing run, blocking the commit.
 dotnet test a2l-editor.sln --nologo --verbosity quiet
-if [ $? -ne 0 ]; then
-    echo "[pre-commit] dotnet test failed; commit blocked"
-    exit 1
-fi
 
 # 2) Coverage gate subject: A2lEditor.Core.Tests into a dedicated directory.
 # Gating on the whole-solution run is order-dependent: whichever test project
 # finishes last provides the XML, and IntegrationTests' report covers the
 # barely-executed Cli/Core assemblies (near 0%) and would spuriously block
 # commits. Core.Tests' own report is deterministic (85.07% / 72.24% baseline).
+# Fail-closed: clear the directory first so only THIS run's XML can pass, and
+# block the commit when no XML is produced (verify-coverage.ps1 is fail-open
+# by design — it exits 0 on missing/unparsable XML, which must not happen here).
+rm -rf TestResults/hook-core
 dotnet test tests/A2lEditor.Core.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/hook-core --nologo --verbosity quiet
+if ! ls TestResults/hook-core/*/coverage.cobertura.xml >/dev/null 2>&1; then
+    echo "[pre-commit] No coverage XML produced; commit blocked (fail-closed)"
+    exit 1
+fi
 
 # 3) verify-coverage.ps1 enforces line 80% / branch 70% from
 # docs/superpowers/coverage-config.json (pwsh preferred, fall back to 5.1).
