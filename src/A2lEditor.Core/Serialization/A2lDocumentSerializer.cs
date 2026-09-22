@@ -14,7 +14,7 @@ namespace A2lEditor.Core.Serialization;
 /// 使用 System.Text.Json（JSON）和 LINQ to XML（XML）序列化/反序列化 A2lDocument。
 /// JSON 路由直接委托给 JsonSerializer；XML 路由手动构建 XElement 树。
 /// </summary>
-public sealed class A2lDocumentSerializer : IA2lDocumentSerializer
+internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
 {
     // ====================================================================
     // JSON

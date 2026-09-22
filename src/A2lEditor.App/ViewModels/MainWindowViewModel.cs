@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using System.IO;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
-using A2lEditor.Core.RecentFiles;
+using A2lEditor.App.RecentFiles;
 using A2lEditor.Core.Serialization;
 using A2lEditor.Core.Services;
 using A2lEditor.Core.Skeleton;

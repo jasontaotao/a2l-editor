@@ -3,7 +3,7 @@ using System.Text;
 
 namespace A2lEditor.Core.Parsing;
 
-public enum TokenKind
+internal enum TokenKind
 {
     Keyword,        // /begin /end ASAP2_VERSION
     Identifier,     // PROJECT MODULE MEASUREMENT 等
@@ -13,13 +13,13 @@ public enum TokenKind
     Eof
 }
 
-public sealed record Token(
+internal sealed record Token(
     TokenKind Kind,
     string Text,
     int Line,
     int Column);
 
-public sealed class Asap131Lexer
+internal sealed class Asap131Lexer
 {
     private static readonly HashSet<string> Keywords = new(StringComparer.OrdinalIgnoreCase)
     {

@@ -12,6 +12,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\A2lEditor.Excel\A2lEditor.Excel.csproj" />
+    <!-- Test-to-test reference: reuses Core.Tests' internal DiffFixtures (S1-T6).
+         Kept as-is per S1-T7 ruling (minimal churn); extracting a shared fixture
+         project is the cleaner end state if this coupling ever bites. -->
     <ProjectReference Include="..\A2lEditor.Core.Tests\A2lEditor.Core.Tests.csproj" />
   </ItemGroup>
   <ItemGroup>

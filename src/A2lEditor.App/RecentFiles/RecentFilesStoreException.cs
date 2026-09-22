@@ -1,4 +1,4 @@
-namespace A2lEditor.Core.RecentFiles;
+namespace A2lEditor.App.RecentFiles;
 
 public sealed class RecentFilesStoreException : Exception
 {

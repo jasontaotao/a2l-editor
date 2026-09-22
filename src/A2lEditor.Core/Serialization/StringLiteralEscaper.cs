@@ -2,7 +2,7 @@ using System.Text;
 
 namespace A2lEditor.Core.Serialization;
 
-public static class StringLiteralEscaper
+internal static class StringLiteralEscaper
 {
     /// Escape special characters for A2L string literal output.
     /// A2L lexer (Asap131Lexer.ReadString) only recognizes \ and " as

@@ -1,0 +1,94 @@
+using System.Reflection;
+using A2lEditor.Core.Model;
+using FluentAssertions;
+using Xunit;
+
+namespace A2lEditor.Core.Tests.Architecture;
+
+/// <summary>
+/// 公开面是包的合同。加一个公开类型 = 改一次名单 + 过一次评审。
+/// 守卫依据 spec §3 决定 1 / §12 步 1b："最终以实测数记为 N 并加守卫"。
+/// </summary>
+public class PublicSurfaceGuardTests
+{
+    /// <summary>
+    /// 名单 = S1-T7 收口后的实际公开类型，N = 51（2026-09-22 裁定：编译闭包实测，
+    /// 原 ≤35 是 T6 拆出 Excel 包之前的预估，已废弃）。
+    /// 名单注释（谁在用）：
+    /// - Model 20 个：A2lDocument 记录签名连通分量整体公开；Excel 包（A2lSkeletonService）
+    ///   直接点名其中 16 个并经其公开 API 返回，App 树/CLI 消费其余。
+    /// - Parsing 5 个：Asap131Parser/ParseResult/ParseError/ErrorSeverity 被 App+CLI 点名；
+    ///   A2lTextFileReader 被 App 的打开文件路径点名（BOM 感知读入）。
+    /// - A2lValidator：App 校验菜单 + CLI validate。
+    /// - Highlighting 3 个：App 上色（TokenClassifier.Classify → TokenSpan，TokenCategoryToBrush 按类别映射）。
+    /// - A2lDocumentWriter：App 存盘 + CLI 各写回命令。
+    /// - Diff 7 个：App DiffReportDialog/MergeConflictDialog + CLI diff/merge；接口是公开构造
+    ///   函数参数（A2lMergeService(IA2lDiffService)），报告 record 是公开方法返回类型。
+    /// - Merge 4 个：App 对话框 + CLI merge apply/threeway；结果类型是公开方法返回类型。
+    /// - Services/Addressing 9 个：App Apply Map + CLI map 三命令的 DI 与结果消费；
+    ///   MapSymbol/MapCoverageReport/MapApplyResult 是 IMapAlignmentService 公开成员的出参。
+    /// - Asap2PackageApi：包门面（新能力唯一落点）。
+    /// </summary>
+    private static readonly string[] Allowed =
+    {
+        // Model (20)
+        "A2lEditor.Core.Model.A2lDocument", "A2lEditor.Core.Model.A2lModule",
+        "A2lEditor.Core.Model.A2lMeasurement", "A2lEditor.Core.Model.A2lCharacteristic",
+        "A2lEditor.Core.Model.A2lAxisPts", "A2lEditor.Core.Model.A2lAxisPtsX",
+        "A2lEditor.Core.Model.A2lAxisDescr", "A2lEditor.Core.Model.A2lCompuMethod",
+        "A2lEditor.Core.Model.A2lRecordLayout", "A2lEditor.Core.Model.RecordLayoutEntry",
+        "A2lEditor.Core.Model.A2lGroup", "A2lEditor.Core.Model.A2lModCommon",
+        "A2lEditor.Core.Model.A2lUnknownBlock", "A2lEditor.Core.Model.A2lUserRights",
+        "A2lEditor.Core.Model.A2lVersionInfo", "A2lEditor.Core.Model.A2lDataType",
+        "A2lEditor.Core.Model.A2lByteOrder", "A2lEditor.Core.Model.A2lVersion",
+        "A2lEditor.Core.Model.LineRange", "A2lEditor.Core.Model.A2lMemorySegment",
+        // Parsing (5)
+        "A2lEditor.Core.Parsing.Asap131Parser", "A2lEditor.Core.Parsing.ParseResult`1",
+        "A2lEditor.Core.Parsing.ParseError", "A2lEditor.Core.Parsing.ErrorSeverity",
+        "A2lEditor.Core.Parsing.A2lTextFileReader",
+        // Validation (1)
+        "A2lEditor.Core.Validation.A2lValidator",
+        // Highlighting (3) — App 上色
+        "A2lEditor.Core.Highlighting.TokenClassifier", "A2lEditor.Core.Highlighting.TokenSpan",
+        "A2lEditor.Core.Highlighting.TokenCategory",
+        // Serialization (1)
+        "A2lEditor.Core.Serialization.A2lDocumentWriter",
+        // Diff (7)
+        "A2lEditor.Core.Diff.IA2lDiffService", "A2lEditor.Core.Diff.A2lDiffService",
+        "A2lEditor.Core.Diff.A2lDiffReport", "A2lEditor.Core.Diff.ModuleDiff",
+        "A2lEditor.Core.Diff.BlockDiff", "A2lEditor.Core.Diff.FieldChange",
+        "A2lEditor.Core.Diff.DiffKind",
+        // Merge (4)
+        "A2lEditor.Core.Merge.A2lMergeService", "A2lEditor.Core.Merge.A2lMergeResult",
+        "A2lEditor.Core.Merge.A2lThreeWayMergeResult", "A2lEditor.Core.Merge.ThreeWayConflict",
+        // Services (5) — MAP 对齐
+        "A2lEditor.Core.Services.IMapAlignmentService", "A2lEditor.Core.Services.MapAlignmentService",
+        "A2lEditor.Core.Services.MapApplyOptions", "A2lEditor.Core.Services.MapApplyResult",
+        // Addressing (5)
+        "A2lEditor.Core.Addressing.IMapSymbolTableAdapter", "A2lEditor.Core.Addressing.MapSymbolTableAdapter",
+        "A2lEditor.Core.Addressing.MapSymbol", "A2lEditor.Core.Addressing.MapCoverageReport",
+        "A2lEditor.Core.Addressing.InvalidMapException",
+        // Package facade (1)
+        "A2lEditor.Core.Asap2PackageApi",
+    };
+
+    [Fact]
+    public void ExportedTypes_MatchAllowedList_Exactly()
+    {
+        var actual = typeof(A2lDocument).Assembly.GetExportedTypes()
+            .Select(t => t.FullName!)
+            .OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var expected = Allowed.OrderBy(x => x, StringComparer.Ordinal).ToList();
+
+        actual.Except(expected).Should().BeEmpty("新增公开类型必须同时进名单并过评审");
+        expected.Except(actual).Should().BeEmpty("名单里的类型消失了——包在缩水，也要显式确认");
+    }
+
+    [Fact]
+    public void ExportedTypeCount_LocksMeasuredN()
+    {
+        // N = 51：spec §12 步 1b 要求把实测数记为 N 并加守卫。
+        // 任何增减都必须同步改名单 + 本常量 + spec §3，缺一即红。
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(51);
+    }
+}

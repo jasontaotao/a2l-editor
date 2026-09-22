@@ -160,7 +160,7 @@ public partial class MainWindowViewModelTests
     {
         var dialog = new Mock<IDialogService>();
         var vm = new MainWindowViewModel(dialog.Object);
-        vm.RecentFiles.Add(new A2lEditor.Core.RecentFiles.RecentFileEntry("C:\\test.a2l", DateTime.UtcNow));
+        vm.RecentFiles.Add(new A2lEditor.App.RecentFiles.RecentFileEntry("C:\\test.a2l", DateTime.UtcNow));
 
         vm.ClearRecentCommand.Execute(null);
 

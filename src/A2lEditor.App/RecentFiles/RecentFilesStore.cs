@@ -1,8 +1,9 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace A2lEditor.Core.RecentFiles;
+namespace A2lEditor.App.RecentFiles;
 
 public sealed class RecentFilesStore
 {

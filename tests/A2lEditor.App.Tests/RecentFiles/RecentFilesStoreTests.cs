@@ -1,9 +1,9 @@
 using System.Text.Json;
-using A2lEditor.Core.RecentFiles;
+using A2lEditor.App.RecentFiles;
 using FluentAssertions;
 using Xunit;
 
-namespace A2lEditor.Core.Tests.RecentFiles;
+namespace A2lEditor.App.Tests.RecentFiles;
 
 public class RecentFilesStoreTests : IDisposable
 {

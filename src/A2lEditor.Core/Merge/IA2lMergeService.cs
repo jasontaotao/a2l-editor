@@ -18,7 +18,7 @@ public sealed record A2lMergeResult(
 /// 可选参数 acceptedChanges：非空时仅应用集合中包含的变更
 /// （集合键格式 "BlockType:BlockName"，如 "MEASUREMENT:V"）。
 /// </summary>
-public interface IA2lMergeService
+internal interface IA2lMergeService
 {
     A2lMergeResult Merge(
         A2lDocument baseline,
