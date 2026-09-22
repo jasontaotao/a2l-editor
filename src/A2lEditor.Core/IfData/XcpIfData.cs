@@ -94,7 +94,7 @@ public sealed record XcpPag(uint? MaxSegments, bool FreezeSupported,
 /// <summary>
 /// PGM（a2l 811-824）。3 位置项 + SECTOR 子块。PGM_MODE 存 A2ML 枚举原文
 ///（解析期对 XcpSchema.EnumOf("PGM","PGM_MODE") 自检，未知值整块降级）。
-/// MaxCtoPgmLine 是 MAX_CTO_PGM 值 token 的真机行号：§4.7-b 的报警要指到 token
+/// MaxCtoPgmLine 是 MAX_CTO_PGM 值 token 的真机行号：§4.5 的报警要指到 token
 ///（与 T14 ByteOrderLine 同一口径），模型对 MaxCtoPgm=0 原样保留、绝不改值。
 /// </summary>
 public sealed record XcpPgm(string PgmMode, uint? MaxSectors, uint? MaxCtoPgm,

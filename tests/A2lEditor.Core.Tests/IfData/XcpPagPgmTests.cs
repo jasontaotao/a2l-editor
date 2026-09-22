@@ -10,7 +10,7 @@ namespace A2lEditor.Core.Tests.IfData;
 
 /// <summary>
 /// S1-T16: PAG（1 位置项 + FREEZE_SUPPORTED flag）+ PGM（3 位置项）+ SECTOR（7 全位置项）
-/// （spec §4.1 / a2l 808-824）。MAX_CTO_PGM=0 是生成器缺陷（spec §4.7-b）：模型原样存 0，
+/// （spec §4.1 / a2l 808-824）。MAX_CTO_PGM=0 是生成器缺陷（spec §4.5）：模型原样存 0，
 /// 由 CollectCrossChecks 报 Warning——绝不在模型里偷偷改成从机实配的 8。
 /// </summary>
 public class XcpPagPgmTests
@@ -27,7 +27,7 @@ public class XcpPagPgmTests
         pgm.PgmMode.Should().Be("PGM_MODE_ABSOLUTE");
         pgm.MaxSectors.Should().Be(1);
         pgm.MaxCtoPgm.Should().Be(0, "A2L 原样如此——缺陷由交叉检查报，不在模型里偷偷改成 8");
-        pgm.MaxCtoPgmLine.Should().Be(814, "§4.7-b 报警要能指到 token 行");
+        pgm.MaxCtoPgmLine.Should().Be(814, "§4.5 报警要能指到 token 行");
         pgm.Missing.Should().BeEmpty();
 
         var s = pgm.Sectors.Single();
@@ -47,7 +47,7 @@ public class XcpPagPgmTests
         var n = notes.Single(x => x.Kind == CrossCheckKind.MaxCtoPgmZero);
         n.Message.Should().Contain("生成缺陷").And.Contain("8");   // spec §4.5：从机实配 8（Xcp_Cfg.c:39）
         n.Severity.Should().Be(ErrorSeverity.Warning);
-        n.Lines.Should().Contain(814, "行号指到 PGM 里 MAX_CTO_PGM 值 token");
+        n.Lines.Should().Contain(814, "行号指到 PGM 里 MAX_CTO_PGM 值 token（spec §4.5）");
     }
 
     [Fact]
