@@ -120,6 +120,8 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("Address", $"0x{s.Address:X}"),
         new XElement("Size", $"0x{s.Size:X}"),
         new XElement("TailFlags", s.TailFlags.Select(t => new XElement("Flag", t))),
+        // S1-T18: IfDataBlocks 只剩非 XCP 兜底份；IfDataXcp 与模块级同口径不持久化
+        //（MemorySegment.SourceText 持久化兜住 emit 保真，语义重解析会重新挂载）。
         s.IfDataBlocks is { Count: > 0 }
             ? new XElement("IfDataBlocks", s.IfDataBlocks.Select(b =>
                 new XElement("Block",
@@ -378,14 +380,14 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         (e.Element("TailFlags")?.Elements("Flag").Select(x => x.Value)
             ?? Enumerable.Empty<string>()).ToList(),
         ParseLineRange(e.Element("SourceLines")),
-        e.Element("IfDataBlocks") is { } ib
+        IfDataBlocks: e.Element("IfDataBlocks") is { } ib
             ? ib.Elements("Block").Select(b => new A2lUnknownBlock(
                 b.Element("BlockType")?.Value ?? "",
                 b.Element("RawText")?.Value ?? "",
                 new LineRange(0, 0))).ToList()
             : null,
-        SourceTextOf(e),
-        BodyTailTextOf(e));
+        SourceText: SourceTextOf(e),
+        BodyTail: BodyTailTextOf(e));
 
     private static A2lMeasurement ParseMeasurement(XElement e) => new(
         e.Element("Name")?.Value ?? "",

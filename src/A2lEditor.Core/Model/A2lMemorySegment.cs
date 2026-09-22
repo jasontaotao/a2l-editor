@@ -14,6 +14,7 @@ public sealed record A2lMemorySegment(
     ulong Size,
     IReadOnlyList<string> TailFlags,   // 原样存 token 文本（真机是 5 个 "-1"），不猜含义
     LineRange SourceLines,
-    IReadOnlyList<A2lUnknownBlock>? IfDataBlocks = null,  // Task 13 前：内嵌 IF_DATA 先原样保真
+    A2lEditor.Core.IfData.XcpIfData? IfDataXcp = null,    // S1-T18: 内嵌 IF_DATA XCP 结构化挂载
+    IReadOnlyList<A2lUnknownBlock>? IfDataBlocks = null,  // S1-T18 起：只兜底非 XCP 的内嵌块（XCP 份已结构化）
     string? SourceText = null,
     string? BodyTail = null);

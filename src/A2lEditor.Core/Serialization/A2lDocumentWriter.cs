@@ -203,8 +203,9 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         sw.WriteLine("/end MODULE");
     }
 
-    // S1-T5: MEMORY_SEGMENT 按位置序 emit；TailFlags 逐个原样写；内嵌 IF_DATA
-    // 走 ub.RawText 原样 emit（Task 13 前不建模 XCP）。
+    // S1-T5: MEMORY_SEGMENT 按位置序 emit；TailFlags 逐个原样写。S1-T18 起内嵌
+    // IF_DATA XCP 结构化：未编辑时整块原文输出（§8.3，与模块级同口径）；非 XCP
+    // 的内嵌块仍走 ub.RawText 原样 emit。
     private static void WriteMemorySegment(TextWriter sw, A2lMemorySegment s)
     {
         if (TryWriteSourceText(sw, s.SourceText)) return;
@@ -234,6 +235,8 @@ public sealed class A2lDocumentWriter : IA2lEmitter
             sw.Write(flag);
         }
         sw.WriteLine();
+        if (s.IfDataXcp is { SourceText.Length: > 0 })
+            sw.WriteLine(s.IfDataXcp.SourceText);
         foreach (var ub in s.IfDataBlocks ?? Array.Empty<A2lUnknownBlock>())
         {
             sw.WriteLine(ub.RawText);

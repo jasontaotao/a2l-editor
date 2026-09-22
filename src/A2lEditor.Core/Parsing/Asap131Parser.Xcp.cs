@@ -552,11 +552,13 @@ public sealed partial class Asap131Parser
     {
         int beginLine = Current.Line, beginCol = Current.Column;
         var missing = new List<XcpMissingField>();
+        int maxSegmentsLine = Current.Line;   // §4.7-c 报警 Lines 的 PAG 侧 token 行
         var maxSegments = ReadBoundedPositionalUint("PAG", 1);   // 真机 809
         var freeze = ReadTaggedWord("FREEZE_SUPPORTED").Length > 0;   // 无值旗标（真机未用）
         ConsumeTaggedTail("PAG");           // 其余 tagged 项（schema 未配 → 原样消费）
         ExpectBlockEnd("PAG");
-        return new XcpPag(maxSegments, freeze, missing, CaptureObjectRaw(beginLine, beginCol));
+        return new XcpPag(maxSegments, freeze, maxSegmentsLine, missing,
+            CaptureObjectRaw(beginLine, beginCol));
     }
 
     private XcpPgm ParseXcpPgm()
@@ -710,7 +712,14 @@ public sealed partial class Asap131Parser
     {
         int beginLine = Current.Line, beginCol = Current.Column;
         var missing = new List<XcpMissingField>();
-        for (int p = 1; p <= 5; p++) ReadPositional("SEGMENT", p);   // 真机 846-850（内嵌份）
+        // 5 个全位置项，schema 均 Uchar → 走 T16 的界限口径（>255 整块降级）。
+        var number = ReadBoundedPositionalUint("SEGMENT", 1);   // 真机 846（内嵌份）
+        int numberOfPagesLine = Current.Line;   // §4.7-c 报警 Lines 的 SEGMENT 侧 token 行
+        var numberOfPages = ReadBoundedPositionalUint("SEGMENT", 2);
+        var addressExtension = ReadBoundedPositionalUint("SEGMENT", 3);
+        var compression = ReadBoundedPositionalUint("SEGMENT", 4);
+        var encryption = ReadBoundedPositionalUint("SEGMENT", 5);
+        var mappings = new List<XcpAddressMapping>();
         while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
         {
             Consume();
@@ -718,7 +727,7 @@ public sealed partial class Asap131Parser
             switch (sub)
             {
                 case "ADDRESS_MAPPING":
-                    ParseXcpAddressMapping();   // 位置项 schema 自检
+                    mappings.Add(ParseXcpAddressMapping());   // 位置项 schema 自检 + 三元组入模
                     break;
                 case "CHECKSUM":
                 case "PAGE":
@@ -732,16 +741,32 @@ public sealed partial class Asap131Parser
         }
         ConsumeTaggedTail("SEGMENT");       // PGM_VERIFY 等（真机未用）
         ExpectBlockEnd("SEGMENT");
-        return new XcpSegment(CaptureObjectRaw(beginLine, beginCol), missing);
+        return new XcpSegment(number, numberOfPages, addressExtension, compression, encryption,
+            mappings, numberOfPagesLine, missing, CaptureObjectRaw(beginLine, beginCol));
     }
 
     private XcpAddressMapping ParseXcpAddressMapping()
     {
         int beginLine = Current.Line, beginCol = Current.Column;
         var missing = new List<XcpMissingField>();
-        for (int p = 1; p <= 3; p++) ReadPositional("ADDRESS_MAPPING", p);   // 真机 852-854
+        // A2ML 注释口径：三个地址/长度项都是 ulong（ReadPositional 的 Uint 形态只约束
+        // token 是数字）；越 ulong 由 ParseXcpUlong 统一抛 → 整块降级（T17 先例）。
+        var logical = ReadUlongPositional("ADDRESS_MAPPING", 1);    // 真机 852
+        var physical = ReadUlongPositional("ADDRESS_MAPPING", 2);   // 真机 853
+        var length = ReadUlongPositional("ADDRESS_MAPPING", 3);     // 真机 854
         ExpectBlockEnd("ADDRESS_MAPPING");
-        return new XcpAddressMapping(CaptureObjectRaw(beginLine, beginCol), missing);
+        return new XcpAddressMapping(logical, physical, length, missing,
+            CaptureObjectRaw(beginLine, beginCol));
+    }
+
+    /// <summary>
+    /// ulong 位置项：token 形态仍按 schema（Uint → Number），值域按 A2ML ulong 收。
+    /// 与 ReadBoundedPositionalUint 同构，只是上限到 ulong.MaxValue（T18）。
+    /// </summary>
+    private ulong ReadUlongPositional(string block, int position)
+    {
+        var t = ReadPositional(block, position);
+        return ParseXcpUlong(XcpSchema.Field(block, position).Name, t.Text, t.Line);
     }
 
     // ------------------------------------------------------------------

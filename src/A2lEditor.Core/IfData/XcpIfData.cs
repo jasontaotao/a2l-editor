@@ -88,7 +88,7 @@ public sealed record XcpEventChannel(string Name, string ShortName, uint Number,
 /// PAG（a2l 808-810）。MAX_SEGMENTS 位置项 + FREEZE_SUPPORTED 无值旗标（真机未声明
 /// → false；旗标缺席是合法形态，不进 Missing——§4.8 只管"该有而没有"的位置项）。
 /// </summary>
-public sealed record XcpPag(uint? MaxSegments, bool FreezeSupported,
+public sealed record XcpPag(uint? MaxSegments, bool FreezeSupported, int MaxSegmentsLine,
     IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
 /// <summary>
@@ -126,8 +126,55 @@ public sealed record XcpOnCan(
     int MasterCanIdLine, int SlaveCanIdLine,
     IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
-/// <summary>SEGMENT（a2l 845-849，真机在 MEMORY_SEGMENT 内嵌 IF_DATA 里）。Task 18 填。</summary>
-public sealed record XcpSegment(string SourceText, IReadOnlyList<XcpMissingField> Missing);
+/// <summary>
+/// SEGMENT（a2l 845-856，真机在 MEMORY_SEGMENT 内嵌 IF_DATA 里）。5 个全位置项
+/// （schema 均 Uchar，走 T16 的 ReadBoundedPositionalUint 界限）+ ADDRESS_MAPPING 子块。
+/// NUMBER_OF_PAGES 真机值 2 与 PAG.MAX_SEGMENTS=1 矛盾——模型原样存 2、绝不改成 1，
+/// 矛盾由 CollectCrossChecks 的 SegmentPageMismatch 报警（§4.7-c）。NumberOfPagesLine
+/// 是值 token 的真机行号（§4.7-c 报警 Lines 与 T14 ByteOrderLine 同口径）。
+/// CHECKSUM/PAGE/PGM_VERIFY 本轮不建模，仍走整块原文保真（T23 前不扩展）。
+/// </summary>
+public sealed record XcpSegment(uint Number, uint? NumberOfPages, uint? AddressExtension,
+    uint? Compression, uint? Encryption, IReadOnlyList<XcpAddressMapping> Mappings,
+    int NumberOfPagesLine, IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
-/// <summary>SEGMENT 内嵌 ADDRESS_MAPPING（a2l 851-854）。Task 18 填。</summary>
-public sealed record XcpAddressMapping(string SourceText, IReadOnlyList<XcpMissingField> Missing);
+/// <summary>
+/// SEGMENT 内嵌 ADDRESS_MAPPING（a2l 851-854）。逻辑/物理/长度三元组按 A2ML 注释
+/// 口径用 ulong 收（schema 表的 Uint 形态只约束 token 是数字——真机值 0x20015F00
+/// 恰在 uint 内属巧合，第三方 ECU 出现大地址是常态）。长度 0 = 不覆盖任何地址。
+/// </summary>
+public sealed record XcpAddressMapping(ulong LogicalAddress, ulong PhysicalAddress, ulong Length,
+    IReadOnlyList<XcpMissingField> Missing, string SourceText);
+
+/// <summary>
+/// 逻辑→物理地址翻译的唯一入口（spec §4.6：S2 上传前、S5 写回前都必须走这里）。
+/// 只报真实覆盖：地址不在任何 ADDRESS_MAPPING 的 [logical, logical+length) 内时
+/// TryTranslate 返回 false、SegmentsCovering 不含该段（§4.8：覆盖不到要说不知道，
+/// 绝不因"本 ECU 恒等映射"而假装恒等成立）。只读 MEMORY_SEGMENT 内嵌份的 SEGMENT
+/// （A2ML 中 ADDRESS_MAPPING 语义归属 SEGMENT；模块级 SEGMENT 仅声明层，不参与翻译）。
+/// </summary>
+public static class XcpAddressMap
+{
+    public static bool TryTranslate(A2lDocument doc, ulong logical, out ulong physical)
+    {
+        foreach (var sm in doc.Modules.SelectMany(m => m.MemorySegmentList))
+        foreach (var seg in sm.IfDataXcp?.Segments ?? Array.Empty<XcpSegment>())
+        foreach (var map in seg.Mappings)
+        {
+            if (map.Length == 0 || logical < map.LogicalAddress ||
+                logical - map.LogicalAddress >= map.Length)
+                continue;
+            physical = map.PhysicalAddress + (logical - map.LogicalAddress);
+            return true;
+        }
+        physical = 0;
+        return false;
+    }
+
+    public static IReadOnlyList<A2lMemorySegment> SegmentsCovering(A2lDocument doc, ulong address) =>
+        doc.Modules.SelectMany(m => m.MemorySegmentList)
+            .Where(sm => sm.IfDataXcp?.Segments.Any(seg => seg.Mappings.Any(map =>
+                map.Length > 0 && address >= map.LogicalAddress &&
+                address - map.LogicalAddress < map.Length)) == true)
+            .ToList();
+}

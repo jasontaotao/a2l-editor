@@ -81,6 +81,7 @@ public class PublicSurfaceGuardTests
         "A2lEditor.Core.IfData.XcpPag", "A2lEditor.Core.IfData.XcpPgm",
         "A2lEditor.Core.IfData.XcpSector", "A2lEditor.Core.IfData.XcpOnCan",
         "A2lEditor.Core.IfData.XcpSegment", "A2lEditor.Core.IfData.XcpAddressMapping",
+        "A2lEditor.Core.IfData.XcpAddressMap",   // S1-T18：地址翻译入口（S2 上传前、S5 写回前的唯一逻辑→物理映射查询）
         "A2lEditor.Core.IfData.XcpByteOrder", "A2lEditor.Core.IfData.XcpAddressGranularity",
         // CrossChecks (2) — S1-T14：ValidationNote/CrossCheckKind 一次定义，T16–18 只加分支
         "A2lEditor.Core.ValidationNote", "A2lEditor.Core.CrossCheckKind",
@@ -108,6 +109,7 @@ public class PublicSurfaceGuardTests
         // 51 → 53（S1-T12）：SaveGuard + IA2lEmitter（brief Step 4 点名的公开类型）。
         // 71 → 75（S1-T14）：XcpByteOrder/XcpAddressGranularity（PROTOCOL_LAYER 字段值）+ CrossCheckKind/ValidationNote（§4.7 跨块检查）。
         // S1-T15：XcpEvent → XcpEventChannel（brief 定名；N 不变，仍是 75）。
-        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(75);
+        // 75 → 76（S1-T18）：XcpAddressMap（地址翻译入口，S2/S5 的唯一查询面）。
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(76);
     }
 }

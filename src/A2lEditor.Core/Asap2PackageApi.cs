@@ -106,7 +106,26 @@ public static class Asap2PackageApi
             }
         }
 
-        // 后续任务在此追加：SegmentPageMismatch/... (T18)。
+        // §4.7-c：SEGMENT 的 NUMBER_OF_PAGES 与 PAG.MAX_SEGMENTS 矛盾（真机 SEGMENT
+        // 声明 2 页 vs PAG 只声明 MAX_SEGMENTS=1——疑为生成器两处口径不同）。模型对
+        // 两个值都原样保留、不悄悄改，只报提醒让两处行号一起上屏，由人判。
+        foreach (var module in doc.Modules)
+        {
+            var pag = module.IfDataXcp?.Pag;
+            if (pag?.MaxSegments is null) continue;
+            foreach (var sm in module.MemorySegmentList)
+            foreach (var seg in sm.IfDataXcp?.Segments ?? Enumerable.Empty<XcpSegment>())
+            {
+                if (seg.NumberOfPages is null || seg.NumberOfPages == pag.MaxSegments) continue;
+                notes.Add(new ValidationNote(
+                    CrossCheckKind.SegmentPageMismatch,
+                    $"SEGMENT {seg.Number} (NUMBER_OF_PAGES line {seg.NumberOfPagesLine}) declares " +
+                    $"{seg.NumberOfPages} pages but PAG declares MAX_SEGMENTS={pag.MaxSegments} " +
+                    $"(line {pag.MaxSegmentsLine}); A2L 原样保留，不悄悄改值 (spec §4.7-c)",
+                    new[] { seg.NumberOfPagesLine, pag.MaxSegmentsLine }, ErrorSeverity.Warning));
+            }
+        }
+
         return notes;
     }
 

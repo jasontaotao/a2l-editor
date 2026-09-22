@@ -298,8 +298,13 @@ public static class SaveGuard
         if (m.Size != e.Size) Add("Size", "MEMORY_SEGMENT", m.Name, module, diffs);
         if (!m.TailFlags.SequenceEqual(e.TailFlags)) Add("TailFlags", "MEMORY_SEGMENT", m.Name, module, diffs);
         if (m.BodyTail != e.BodyTail) Add("BodyTail", "MEMORY_SEGMENT", m.Name, module, diffs);
-        // A2lUnknownBlock 带位置行号（SourceLines），emit 后行号必然漂移——
-        // 只比语义面（块名 + 原文），不比位置。
+        // S1-T18: 内嵌 IF_DATA XCP 结构化后，指纹改比 XcpIfData.SourceText——
+        // 与旧 IfDataBlocks 的 RawText 比对同一口径（整块文本即语义：XCP 内没有
+        // 编辑入口，未来入口接入时这里要跟着换结构化比对）。
+        if (m.IfDataXcp?.SourceText != e.IfDataXcp?.SourceText)
+            Add("IfDataXcp", "MEMORY_SEGMENT", m.Name, module, diffs);
+        // 非 XCP 的内嵌块兜底仍比原文；A2lUnknownBlock 带位置行号（SourceLines），
+        // emit 后行号必然漂移——只比语义面（块名 + 原文），不比位置。
         var mIfData = m.IfDataBlocks ?? (IReadOnlyList<A2lUnknownBlock>)Array.Empty<A2lUnknownBlock>();
         var eIfData = e.IfDataBlocks ?? (IReadOnlyList<A2lUnknownBlock>)Array.Empty<A2lUnknownBlock>();
         if (mIfData.Count != eIfData.Count

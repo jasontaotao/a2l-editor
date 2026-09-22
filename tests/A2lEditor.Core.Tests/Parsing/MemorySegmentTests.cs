@@ -22,7 +22,7 @@ public class MemorySegmentTests
         seg.Address.Should().Be(0x20015F00);
         seg.Size.Should().Be(0x8000);
         seg.TailFlags.Should().Equal("-1", "-1", "-1", "-1", "-1");
-        seg.IfDataBlocks.Should().NotBeEmpty("/begin SEGMENT 就住在它的 IF_DATA XCP 里");
+        seg.IfDataXcp.Should().NotBeNull("/begin SEGMENT 就住在它的 IF_DATA XCP 里（S1-T18 结构化）");
     }
 
     [Fact]
@@ -59,6 +59,14 @@ public class MemorySegmentTests
         seg.Address.Should().Be(0x20015F00);
         seg.Size.Should().Be(0x8000);
         seg.TailFlags.Should().Equal("-1", "-1", "-1", "-1", "-1");
-        seg.IfDataBlocks.Should().NotBeEmpty();
-        seg.IfDataBlocks![0].RawText.Should().Contain("/begin SEGMENT").And.Contain("/end IF_DATA");
+        // S1-T18: XCP 份结构化后，JSON 走 record 构造器自动往返（IfDataXcp 原样
+        // 保留）；XML 与模块级 IfDataXcp 同口径不持久化——MemorySegment.SourceText
+        // 已持久化兜住 emit 保真，语义重解析会重新挂载。非 XCP 兜底份仍为空。
+        if (useXml) seg.IfDataXcp.Should().BeNull();
+        else
+        {
+            seg.IfDataXcp.Should().NotBeNull();
+            seg.IfDataXcp!.Segments.Single().Mappings.Should().ContainSingle();
+        }
+        seg.IfDataBlocks.Should().BeNullOrEmpty();
     }}

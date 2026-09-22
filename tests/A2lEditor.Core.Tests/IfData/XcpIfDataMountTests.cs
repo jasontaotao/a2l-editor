@@ -106,15 +106,16 @@ public class XcpIfDataMountTests
     }
 
     [Fact]
-    public void MemorySegment_Embedded_XcpIfData_Stays_Verbatim_This_Round()
+    public void MemorySegment_Embedded_XcpIfData_Is_Structured_And_Verbatim()
     {
-        // 真机 844+ 行：MEMORY_SEGMENT 内嵌 IF_DATA XCP 本轮不挂载（Task 18 的事），
-        // 但必须原样保真在 A2lMemorySegment.IfData，且不能把模块层挂载搞成重复消费。
+        // 真机 844+ 行：MEMORY_SEGMENT 内嵌 IF_DATA XCP 自 S1-T18 结构化挂载；
+        // 整块 SourceText 仍逐字保真，且不能把模块层挂载搞成重复消费。
         var doc = SampleFiles.LoadReal();
         var embedded = doc.Modules.SelectMany(m => m.MemorySegmentList)
-            .SelectMany(s => s.IfDataBlocks ?? System.Array.Empty<A2lEditor.Core.Model.A2lUnknownBlock>())
-            .Single(u => u.BlockType == "IF_DATA");
-        embedded.RawText.Should().StartWith("/begin IF_DATA XCP")
+            .Single(s => s.IfDataXcp is not null).IfDataXcp!;
+        embedded.Scope.Should().Be(XcpIfDataScope.MemorySegmentLevel);
+        embedded.Segments.Should().ContainSingle("真机只有 /begin SEGMENT 一份");
+        embedded.SourceText.Should().StartWith("/begin IF_DATA XCP")
             .And.Contain("/begin SEGMENT")
             .And.Contain("ADDRESS_MAPPING")
             .And.EndWith("/end IF_DATA");

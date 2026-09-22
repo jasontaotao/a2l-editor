@@ -449,8 +449,11 @@ public sealed partial class Asap131Parser
                (Current.Kind == TokenKind.Symbol && Current.Text == "-"))
             tail.Add(Consume().Text);
 
-        // 内嵌块（真机是 IF_DATA XCP /begin SEGMENT）：Task 13 前原样保真，
-        // 不单独记警告（spec §8：未建模的东西原样保真）。
+        // 内嵌块（真机是 /begin IF_DATA XCP /begin SEGMENT，845-856 行）：S1-T18 起
+        // IF_DATA XCP 结构化挂进 IfDataXcp；tag 非 XCP 的 IF_DATA 及其他未知内嵌块
+        // 仍原样保真进 IfDataBlocks（§8：未建模的东西不丢）。降级路径由 ParseXcpIfData
+        // 内部兜（TryBlock），此处不需要额外恢复逻辑。
+        A2lEditor.Core.IfData.XcpIfData? ifDataXcp = null;
         var ifData = new List<A2lUnknownBlock>();
         while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
         {
@@ -458,15 +461,26 @@ public sealed partial class Asap131Parser
             Consume();
             string bname = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
                 ? Consume().Text : "?";
-            SkipToMatchingEnd();
-            ifData.Add(CaptureRawBlock(bname, bl, bc));
+            if (bname.Equals("IF_DATA", StringComparison.OrdinalIgnoreCase) &&
+                Current.Kind == TokenKind.Identifier &&
+                Current.Text.Equals("XCP", StringComparison.OrdinalIgnoreCase))
+            {
+                Consume();   // tag: XCP
+                ifDataXcp = ParseXcpIfData(XcpIfDataScope.MemorySegmentLevel, bl, bc);
+            }
+            else
+            {
+                SkipToMatchingEnd();
+                ifData.Add(CaptureRawBlock(bname, bl, bc));
+            }
         }
         var bodyTail = new List<string>();   // S1-T11: 标志/IF_DATA 之外的未建模项
         ConsumeUnmodeledTail(bodyTail);
         TryConsumeKeyword("/end");
         return new A2lMemorySegment(name, longId, memType, bank, dist, addr, size, tail,
-            new LineRange(beginLine, Current.Line), ifData,
-            CaptureObjectRaw(beginLine, beginCol), JoinTail(bodyTail));
+            new LineRange(beginLine, Current.Line),
+            IfDataXcp: ifDataXcp, IfDataBlocks: ifData,
+            SourceText: CaptureObjectRaw(beginLine, beginCol), BodyTail: JoinTail(bodyTail));
     }
 
     // S1-T5: 位置项助手 —— 只在 token 类型匹配时消费；不匹配交空值，由调用方
