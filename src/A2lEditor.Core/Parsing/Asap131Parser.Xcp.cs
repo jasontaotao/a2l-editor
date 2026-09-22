@@ -7,8 +7,8 @@ namespace A2lEditor.Core.Parsing;
 
 // S1-T13: IF_DATA XCP 顶层挂载。XCP 解析独立成 partial 文件：758 行的主文件不再
 // 长胖（brief 文件清单），Task 14–18 逐块填字段时只改这里 + XcpIfData.cs。
-// 本轮 record 只带 SourceText + Missing 占位：结构走通 + 位置项 schema 自检 +
-// 整块原文保真（spec §8.3）；字段值 Task 14–18 再逐块入模。
+// T13 结构走通 + 位置项 schema 自检 + 整块原文保真（spec §8.3）；
+// T14 起 PROTOCOL_LAYER 等块的字段值逐块入模（T15–18 沿用同一套原语）。
 public sealed partial class Asap131Parser
 {
     // 降级路径标记：TryBlock 的 SkipToMatchingEnd 会把子块自己的 "/end <sub>" 吃掉，
@@ -55,6 +55,31 @@ public sealed partial class Asap131Parser
     private string? ReadOptionalEnum()
     {
         return Current.Kind is TokenKind.Identifier or TokenKind.Keyword ? Consume().Text : null;
+    }
+
+    /// <summary>
+    /// uint 值解析：0x/0X 前缀按十六进制，其余按十进制；越界或不可解析 → 整块降级
+    /// （读不到就降级，绝不拿默认值凑，spec §4.8）。
+    /// </summary>
+    private static uint ParseXcpUint(string field, string text, int line)
+    {
+        try
+        {
+            var s = text.TrimStart('+');
+            var hex = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+            var value = ulong.Parse(hex ? s.Substring(2) : s,
+                hex ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture);
+            if (value > uint.MaxValue)
+                throw new XcpPositionalMismatchException(field, line,
+                    $"value '{text}' does not fit uint");
+            return (uint)value;
+        }
+        catch (XcpPositionalMismatchException) { throw; }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            throw new XcpPositionalMismatchException(field, line, $"invalid uint value '{text}'");
+        }
     }
 
     // ------------------------------------------------------------------
@@ -176,10 +201,112 @@ public sealed partial class Asap131Parser
     {
         int beginLine = Current.Line, beginCol = Current.Column;
         var missing = new List<XcpMissingField>();
-        for (int p = 1; p <= 12; p++) ReadPositional("PROTOCOL_LAYER", p);   // 真机 748-759
-        ConsumeTaggedTail("PROTOCOL_LAYER");   // OPTIONAL_CMD ×n + COMMUNICATION_MODE_SUPPORTED（真机 760-776）
+
+        // 12 位置项（真机 748-759）。uint 解析失败的形态由 ParseXcpUint 统一降级。
+        uint Pos(int p) { var t = ReadPositional("PROTOCOL_LAYER", p); return ParseXcpUint(XcpSchema.Field("PROTOCOL_LAYER", p).Name, t.Text, t.Line); }
+        var version = ReadPositional("PROTOCOL_LAYER", 1);   // XCP_VERSION，真机 0x0100
+        var xcpVersion = ParseXcpUint("XCP_VERSION", version.Text, version.Line);
+        var t1 = Pos(2); var t2 = Pos(3); var t3 = Pos(4); var t4 = Pos(5);
+        var t5 = Pos(6); var t6 = Pos(7); var t7 = Pos(8);
+
+        // MAX_CTO/MAX_DTO 可缺（§4.8 不猜默认值）。合法缺位的唯一判据：BYTE_ORDER
+        // 枚举 token（值都以 BYTE_ORDER_ 开头，A2ML 26-29）提前到位；其他任何形态
+        // （错位的标识符等）都按位置项失败降级，绝不静默吞错。
+        uint? maxCto = ReadOptionalPositionalUint(9);
+        uint? maxDto = ReadOptionalPositionalUint(10);
+
+        var boToken = ReadPositional("PROTOCOL_LAYER", 11);
+        var byteOrder = boToken.Text.ToUpperInvariant() switch
+        {
+            "BYTE_ORDER_MSB_LAST" => XcpByteOrder.MsbLast,
+            "BYTE_ORDER_MSB_FIRST" => XcpByteOrder.MsbFirst,
+            _ => throw new XcpPositionalMismatchException("BYTE_ORDER", boToken.Line,
+                $"unknown BYTE_ORDER value '{boToken.Text}'"),
+        };
+        var agToken = ReadPositional("PROTOCOL_LAYER", 12);
+        var granularity = agToken.Text.ToUpperInvariant() switch
+        {
+            "ADDRESS_GRANULARITY_BYTE" => XcpAddressGranularity.Byte,
+            "ADDRESS_GRANULARITY_WORD" => XcpAddressGranularity.Word,
+            "ADDRESS_GRANULARITY_DWORD" => XcpAddressGranularity.DWord,
+            _ => throw new XcpPositionalMismatchException("ADDRESS_GRANULARITY", agToken.Line,
+                $"unknown ADDRESS_GRANULARITY value '{agToken.Text}'"),
+        };
+
+        // OPTIONAL_CMD ×n（真机 760-774，15 条）：命令名必须是 A2ML 36-87 码表内的值，
+        // 未知值 = 与 schema 对不上 → 整块降级（绝不把没见过的命令静默入模）。
+        var allowedCmds = XcpSchema.EnumOf("PROTOCOL_LAYER", "OPTIONAL_CMD")
+            .Select(e => e.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var optional = new List<string>();
+        while (ReadTaggedWord("OPTIONAL_CMD").Length > 0)
+        {
+            var cmd = ReadOptionalEnum()
+                ?? throw new XcpPositionalMismatchException("OPTIONAL_CMD", Current.Line,
+                    "missing command name after OPTIONAL_CMD");
+            if (!allowedCmds.Contains(cmd))
+                throw new XcpPositionalMismatchException("OPTIONAL_CMD", Current.Line,
+                    $"unknown optional command '{cmd}' (A2ML 36-87)");
+            optional.Add(cmd);
+        }
+
+        // COMMUNICATION_MODE_SUPPORTED BLOCK SLAVE（真机 775-776）。tagged union：
+        // BLOCK 后跟 SLAVE/MASTER 子块，MASTER 里 MAX_BS/MIN_ST 存可空（本机没有 MASTER）。
+        bool slave = false, master = false;
+        uint? maxBs = null, minSt = null;
+        if (ReadTaggedWord("COMMUNICATION_MODE_SUPPORTED").Length > 0)
+        {
+            var mode = ReadOptionalEnum()
+                ?? throw new XcpPositionalMismatchException("COMMUNICATION_MODE_SUPPORTED", Current.Line,
+                    "missing mode value (BLOCK/INTERLEAVED)");
+            if (mode.Equals("BLOCK", StringComparison.OrdinalIgnoreCase))
+            {
+                if (ReadTaggedWord("SLAVE").Length > 0) slave = true;
+                if (ReadTaggedWord("MASTER").Length > 0)
+                {
+                    master = true;
+                    maxBs = ReadTaggedMasterField("MAX_BS");
+                    minSt = ReadTaggedMasterField("MIN_ST");
+                }
+            }
+            // INTERLEAVED（无 SLAVE/MASTER 子块）：两个旗标保持 false，值不建模。
+        }
+
+        ConsumeTaggedTail("PROTOCOL_LAYER");   // 第三方文件可能还有未建模尾巴：原样消费
         ExpectBlockEnd("PROTOCOL_LAYER");
-        return new XcpProtocolLayer(CaptureObjectRaw(beginLine, beginCol), missing);
+        return new XcpProtocolLayer(version.Text, xcpVersion,
+            t1, t2, t3, t4, t5, t6, t7, maxCto, maxDto, byteOrder, granularity,
+            optional, slave, master, maxBs, minSt, boToken.Line, missing,
+            CaptureObjectRaw(beginLine, beginCol));
+    }
+
+    /// <summary>
+    /// PROTOCOL_LAYER 的 MAX_CTO/MAX_DTO（位置 9/10）：数字则读值；BYTE_ORDER 枚举
+    /// 提前到位 = 合法缺位（null，§4.8）；其余形态走严格位置读取（必抛 → 整块降级）。
+    /// </summary>
+    private uint? ReadOptionalPositionalUint(int position)
+    {
+        var spec = XcpSchema.Field("PROTOCOL_LAYER", position);
+        if (Current.Kind == TokenKind.Number)
+        {
+            var t = Consume();
+            return ParseXcpUint(spec.Name, t.Text, t.Line);
+        }
+        if (Current.Kind is TokenKind.Identifier or TokenKind.Keyword &&
+            Current.Text.StartsWith("BYTE_ORDER_", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var bad = ReadPositional("PROTOCOL_LAYER", position);   // 必抛，给出字段名 + 行号
+        return ParseXcpUint(spec.Name, bad.Text, bad.Line);
+    }
+
+    /// <summary>MASTER 子块里的 MAX_BS/MIN_ST：tag + 值都在才有值，否则 null（§4.8 不猜）。</summary>
+    private uint? ReadTaggedMasterField(string tag)
+    {
+        if (ReadTaggedWord(tag).Length == 0) return null;
+        if (Current.Kind != TokenKind.Number)
+            throw new XcpPositionalMismatchException(tag, Current.Line,
+                $"missing numeric value after MASTER {tag}");
+        var t = Consume();
+        return ParseXcpUint(tag, t.Text, t.Line);
     }
 
     private XcpDaq ParseXcpDaq()

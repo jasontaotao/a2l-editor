@@ -81,6 +81,9 @@ public class PublicSurfaceGuardTests
         "A2lEditor.Core.IfData.XcpPag", "A2lEditor.Core.IfData.XcpPgm",
         "A2lEditor.Core.IfData.XcpSector", "A2lEditor.Core.IfData.XcpOnCan",
         "A2lEditor.Core.IfData.XcpSegment", "A2lEditor.Core.IfData.XcpAddressMapping",
+        "A2lEditor.Core.IfData.XcpByteOrder", "A2lEditor.Core.IfData.XcpAddressGranularity",
+        // CrossChecks (2) — S1-T14：ValidationNote/CrossCheckKind 一次定义，T16–18 只加分支
+        "A2lEditor.Core.ValidationNote", "A2lEditor.Core.CrossCheckKind",
         // Package facade (1)
         "A2lEditor.Core.Asap2PackageApi",
     };
@@ -103,6 +106,7 @@ public class PublicSurfaceGuardTests
         // N = 53 → 71（S1-T13）：IfData 18 个公开类型（XcpIfData/XcpSchema/占位 record）。
         // 任何增减都必须同步改名单 + 本常量 + spec §3，缺一即红。
         // 51 → 53（S1-T12）：SaveGuard + IA2lEmitter（brief Step 4 点名的公开类型）。
-        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(71);
+        // 71 → 75（S1-T14）：XcpByteOrder/XcpAddressGranularity（PROTOCOL_LAYER 字段值）+ CrossCheckKind/ValidationNote（§4.7 跨块检查）。
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(75);
     }
 }

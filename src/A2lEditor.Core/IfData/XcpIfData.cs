@@ -25,8 +25,28 @@ public enum XcpIfDataScope { ModuleLevel, MemorySegmentLevel }
 // Missing 每个块都要带（spec §4.8：读不下去要能指到行）。
 // ---------------------------------------------------------------------------
 
-/// <summary>PROTOCOL_LAYER（a2l 747-777）。Task 14 填 12 位置项 + OPTIONAL_CMD/COMMUNICATION_MODE。</summary>
-public sealed record XcpProtocolLayer(string SourceText, IReadOnlyList<XcpMissingField> Missing);
+/// <summary>协议层字节序（A2ML BYTE_ORDER 枚举；与 MOD_COMMON 的 A2lByteOrder 是两套，不共用）。</summary>
+public enum XcpByteOrder { MsbLast, MsbFirst }
+
+/// <summary>地址粒度（A2ML ADDRESS_GRANULARITY 枚举；值 1/2/4，只存语义不存数值）。</summary>
+public enum XcpAddressGranularity { Byte, Word, DWord }
+
+/// <summary>
+/// PROTOCOL_LAYER（a2l 747-777）。12 位置项 + OPTIONAL_CMD ×n + COMMUNICATION_MODE_SUPPORTED
+/// （spec §4.3）。MAX_CTO/MAX_DTO 为 null = 没读到（§4.8，不猜默认值）；本机没有 MASTER
+/// 子块时 BlockModeSupportedByMaster=false 且 MaxBlockSize/MinStPin=null（spec §4.4.1）。
+/// ByteOrderLine 是 BYTE_ORDER 值 token 的真机行号：§4.7-a 的冲突提醒要求把两处行号都报给人。
+/// </summary>
+public sealed record XcpProtocolLayer(
+    string SourceVersion, uint XcpVersion,
+    uint T1Ms, uint T2Ms, uint T3Ms, uint T4Ms, uint T5Ms, uint T6Ms, uint T7Ms,
+    uint? MaxCto, uint? MaxDto,
+    XcpByteOrder ByteOrder, XcpAddressGranularity AddressGranularity,
+    IReadOnlyList<string> OptionalCommands,
+    bool BlockModeSupportedBySlave, bool BlockModeSupportedByMaster,
+    uint? MaxBlockSize, uint? MinStPin,
+    int ByteOrderLine,
+    IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
 /// <summary>DAQ（a2l 778-807）。Task 15 填 10 位置项 + DAQ_LIST/EVENT 子块。</summary>
 public sealed record XcpDaq(string SourceText, IReadOnlyList<XcpMissingField> Missing);

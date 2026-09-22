@@ -1,7 +1,21 @@
+using A2lEditor.Core.IfData;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
 
 namespace A2lEditor.Core;
+
+/// <summary>跨块检查的类别（spec §4.7 三处矛盾 + 缺地址）。T16/17/18 只加分支。</summary>
+public enum CrossCheckKind
+{
+    ByteOrderConflict,      // §4.7-a: MOD_COMMON vs PROTOCOL_LAYER.BYTE_ORDER
+    MaxCtoPgmZero,          // §4.7-b: PGM 与 MAX_CTO=0
+    CanIdBeyond29Bits,      // §4.7-c: CAN ID 超 29 位
+    SegmentPageMismatch,
+    MissingAddress,
+}
+
+/// <summary>跨块检查结果。Lines = 涉及的真机行号（§4.7-a 要求两处都列出来，供人判）。</summary>
+public sealed record ValidationNote(CrossCheckKind Kind, string Message, IReadOnlyList<int> Lines);
 
 /// <summary>
 /// Package facade. New capabilities (IF_DATA read entry, decode chain) hang here;
@@ -13,4 +27,52 @@ public static class Asap2PackageApi
 
     public static ParseResult<A2lDocument> Parse(string text) => Asap131Parser.ParseText(text);
     public static ParseResult<A2lDocument> ParseFile(string path) => Asap131Parser.ParseFile(path);
+
+    /// <summary>
+    /// 真机数据的跨块一致性检查（spec §4.7 的三处矛盾）。Task 14/16/17/18 各往里加一种
+    /// 检查；本任务只做 §4.7-a 的字节序冲突提醒。
+    /// </summary>
+    public static IReadOnlyList<ValidationNote> CollectCrossChecks(A2lDocument doc)
+    {
+        var notes = new List<ValidationNote>();
+
+        // §4.7-a：解码以 MOD_COMMON 的字节序为准，协议层的 BYTE_ORDER 不参与解码；
+        // 两者冲突时只提醒（附两处行号），不阻断、不悄悄改值。
+        if (doc.ModCommon is { ByteOrder: A2lByteOrder.MSB_LAST })
+        {
+            var modCommonLine = FindByteOrderTokenLine(doc.ModCommon);
+            foreach (var module in doc.Modules)
+            {
+                var pl = module.IfDataXcp?.ProtocolLayer;
+                if (pl is null || pl.ByteOrder != XcpByteOrder.MsbFirst) continue;
+                notes.Add(new ValidationNote(
+                    CrossCheckKind.ByteOrderConflict,
+                    $"Byte order conflict: MOD_COMMON (line {modCommonLine}) is MSB_LAST but " +
+                    $"PROTOCOL_LAYER (line {pl.ByteOrderLine}) is MSB_FIRST; " +
+                    "解码以 MOD_COMMON 为准 (spec §4.7-a)",
+                    new[] { modCommonLine, pl.ByteOrderLine }));
+            }
+        }
+
+        // 后续任务在此追加：MaxCtoPgmZero(T16)、CanIdBeyond29Bits(T17)、
+        // SegmentPageMismatch/... (T18)。
+        return notes;
+    }
+
+    /// <summary>
+    /// MOD_COMMON 块内 BYTE_ORDER 值 token 的真机行号：SourceText 逐行找以 BYTE_ORDER
+    /// 开头的行，行偏移 + 块首行号（§4.7-a 要求行号指到 token，不是块首）。
+    /// </summary>
+    private static int FindByteOrderTokenLine(A2lEditor.Core.Model.A2lModCommon modCommon)
+    {
+        var text = modCommon.SourceText;
+        if (string.IsNullOrEmpty(text)) return modCommon.SourceLines.Start;
+        var lines = text.Split('\n');
+        for (int i = 0; i < lines.Length; i++)
+        {
+            if (lines[i].TrimStart().StartsWith("BYTE_ORDER", StringComparison.OrdinalIgnoreCase))
+                return modCommon.SourceLines.Start + i;
+        }
+        return modCommon.SourceLines.Start;
+    }
 }
