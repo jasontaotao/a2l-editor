@@ -160,6 +160,21 @@ public class ValueContractTests
     }
 
     [Fact]
+    public void Small_Object_Is_Eligible_For_Daq_On_Real_File()
+    {
+        // T21 修复轮 F1：spec §11.5"两类判定各一条"的 true 侧——4 字节 ≤ MAX_ODT_ENTRY_SIZE=4
+        // ⇒ 可进 DAQ、无须拆段。比较符回归（> 写成 >=）会在此被抓。
+        var doc = RealDoc();
+        var m = doc.Modules.SelectMany(mod => mod.Measurements)
+            .First(x => x.DataType == A2lDataType.ULONG);
+        var c = ValueContractFactory.For(doc, m);
+        c.TotalByteLength.Should().Be(4);
+        c.Suitability.MaxOdtEntrySizeDaq.Should().Be(4, "真机 DAQ 块实配 MAX_ODT_ENTRY_SIZE=4（Task 15 钉）");
+        c.Suitability.EligibleForDaq.Should().BeTrue();
+        c.Suitability.NeedsSplitAtDaqPacking.Should().BeFalse();
+    }
+
+    [Fact]
     public void Decode_Respects_MOD_COMMON_Byte_Order_Not_The_Protocol_Layer()
     {
         // 真机正是这种冲突组合（MOD_COMMON MSB_LAST、协议层 MSB_FIRST），
@@ -399,6 +414,21 @@ public class ValueContractTests
     }
 
     [Fact]
+    public void Measurement_Write_No_Access_Is_Declared_Not_Inferred()
+    {
+        // T21 修复轮 F3：测量量路径也要识别 WRITE_NO_ACCESS——否则 AccessSource 错档
+        // 为 InferredFromCategory，归因说谎（IsWritable 结果碰巧不变，但 note 文本错）。
+        var mod = MakeModule(
+            measurements: new[] { Meas("M_WNA", A2lDataType.UWORD, "CM_ID", 0x2000) with { BodyTail = "WRITE_NO_ACCESS" } },
+            layouts: new[] { U16Layout });
+        var doc = Doc(A2lByteOrder.MSB_FIRST, mod);
+        var c = ValueContractFactory.For(doc, mod.Measurements[0]);
+        c.AccessSource.Should().Be(AccessSource.Declared);
+        c.IsWritable.Should().BeFalse();
+        c.Notes.Should().Contain(n => n.Message.Contains("declared read-only", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Missing_Address_Is_Reported_As_SegmentMissing_Not_Zero_Filled()
     {
         var ch = new A2lCharacteristic("C", "d", "VALUE", "RL_U16", null, "0", "100", null, "CM_ID",
@@ -437,6 +467,7 @@ public class ValueContractTests
         return ByteLayout.SizeOf(Enum.Parse<A2lDataType>(entry.DataType, true));
     }
 }
+
 
 
 

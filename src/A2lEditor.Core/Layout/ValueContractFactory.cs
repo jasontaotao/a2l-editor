@@ -83,7 +83,7 @@ internal static class Builder
 
         var (conversion, unit) = ResolveCompuMethod(ctx, m.CompuMethod, notes, m.SourceLines.Start);
         var (isWritable, accessSource) = ResolveAccess(
-            declaredReadOnly: m.IsReadOnly == true || TailHasReadOnlyToken(m.BodyTail),
+            declaredReadOnly: m.IsReadOnly == true || TailHasReadOnlyToken(m.BodyTail) || TailHasToken(m.BodyTail, "WRITE_NO_ACCESS"),
             inferredWritable: false, notes, m.SourceLines.Start, m.Name);
 
         return new ValueContract(
@@ -363,6 +363,7 @@ internal static class Builder
     private static double? ParseLimit(string? text) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
 }
+
 
 
 
