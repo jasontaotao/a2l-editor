@@ -4,6 +4,7 @@ using Xunit;
 
 namespace A2lEditor.Cli.Tests;
 
+[Collection("ConsoleSerial")]
 public class MapCommandsTests
 {
     [Fact]

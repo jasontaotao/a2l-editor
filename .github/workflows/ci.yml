@@ -1,0 +1,76 @@
+# CI for a2l-editor — structure mirrors peakcan-host/.github/workflows/ci.yml
+# (checkout → setup-dotnet → restore → build Release → test + coverage →
+# enforce coverage floor → pack → upload artifacts). S1-T24.
+#
+# NOTE: this repo currently has NO remote, so this workflow cannot run yet.
+# Per spec §11.9 the "first green run" acceptance was deleted (never provable
+# with no remote); the executable guards are the pre-commit hook + verify.ps1.
+# This file must match the step checklist verified in docs/package-consumers.md.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Match the dev-box toolchain (10.0.x, same choice as peakcan-host CI);
+      # the solution targets net8.0 which builds fine on the newer SDK.
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore a2l-editor.sln
+
+      - name: Build (Release)
+        run: dotnet build a2l-editor.sln -c Release --no-restore
+
+      # Test + coverage for ALL test projects (Core/App/Excel/Cli/Integration).
+      # coverlet.collector PackageReference is present in Core/App/Cli test
+      # projects; Integration/Excel runs contribute no XML (by design).
+      - name: Test + Coverage
+        run: dotnet test a2l-editor.sln -c Release --no-build --nologo --collect:"XPlat Code Coverage" --results-directory TestResults
+
+      # Deterministic coverage gate subject: A2lEditor.Core.Tests' own report
+      # (single product module; whole-solution XML selection is completion-order
+      # dependent — see scripts/pre-commit). Enforces line 80% / branch 70%
+      # from docs/superpowers/coverage-config.json (spec §11.8).
+      - name: Enforce coverage floor (Core)
+        shell: pwsh
+        run: |
+          dotnet test tests/A2lEditor.Core.Tests -c Release --no-build --nologo `
+            --collect:"XPlat Code Coverage" --results-directory TestResults/core-gate
+          pwsh scripts/verify-coverage.ps1 -XmlPattern "TestResults/core-gate/*/coverage.cobertura.xml"
+
+      # Package surface for S1: the NuGet library (T7 split; the only project
+      # with a PackageId). Host-facing exe packaging stays with scripts/package.ps1.
+      - name: Pack (NuGet)
+        run: dotnet pack src/A2lEditor.Excel/A2lEditor.Excel.csproj -c Release --no-build -o publish/packages
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: '**/TestResults/**/*.trx'
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: '**/TestResults/**/coverage.cobertura.xml'

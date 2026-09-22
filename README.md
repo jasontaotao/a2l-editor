@@ -29,7 +29,7 @@ The following functionality is implemented and covered by the current test suite
 - **Full menu (Edit / View / Tools / Help)** — 5 top-level menus with 20 sub-items (File: 6 + Edit: 7 + View: 4 + Tools: 2 + Help: 1). Undo/Redo via AvalonEdit UndoStack, Find via AvalonEdit SearchPanel. Format is stub-only ("Not implemented in v0.7"). Closes 1 v0.6 deferred item.
 - **Debounce tree rebuild on text change** — `DispatcherTimer(200ms)` prevents excessive tree rebuilds when typing rapidly; tree rebuilds once after 200ms of no further text changes. Closes 1 v0.6 deferred item.
 - **`UtfUnknown` BOM detection at file open** — `A2lDocument.LoadFromFile` auto-detects UTF-8 / UTF-16 LE/BE / UTF-32 via UtfUnknown NuGet; ASCII upgrades to UTF-8; BOM stripped before parser handoff to keep `RawText` BOM-free. Closes 1 v0.7 deferred item.
-- **Coverage threshold enforcement** — `coverlet.collector` produces Cobertura XML; `CoberturaReport` parser + `verify-coverage.ps1` enforces 80% line / 70% branch gate. Pre-commit hook at `scripts/pre-commit` runs the gate before every commit. Closes 1 v0.7 deferred item.
+- **Coverage threshold enforcement** — `coverlet.collector` produces Cobertura XML; `CoberturaReport` parser + `verify-coverage.ps1` enforces 80% line / 70% branch gate. Pre-commit hook ships at `scripts/pre-commit` (install once — see "Pre-commit hook" below); after installation it runs the gate before every commit. Closes 1 v0.7 deferred item.
 - **Byte-for-byte round-trip fidelity** — `A2lDocumentWriter` prioritizes `doc.RawText` emit when the parser ran on the same file; 1:1 read→save preserves the original source byte-for-byte (no whitespace / comment / format drift). Closes 1 v0.7 deferred item.
 - **`A2lEditor.Reuse` linked-source wrapper** — 3 `.cs` files linked from legacy `A2L_UpdateProj/` (`MapSymbolTable` + `MapFormatDetector` + ELF format delegation via ELFSharp 2.17.3); closes the 6-version "MAP/ELF alignment" zombie deferred from v0.1 spec 3.3. Legacy project frozen, zero modifications. **(S1-T2: 已并入 `A2lEditor.Core` 的 `Addressing/`，`A2lEditor.Reuse` 工程已删除；旧源 vendor 进 `Addressing/Legacy/`)**
 - **CLI `map <dump-symbols|update|validate>` commands** — batch ECU address updates from MAP/ELF files. Default dry-run, optional `--backup`, `--output`. Supports IAR / HighTech / GCC / ELF32 formats via legacy `MapFormatDetector`.
@@ -95,14 +95,13 @@ A self-contained Windows x64 executable (~65 MB) is produced at `publish/a2l-edi
 
 ## Pre-commit hook (coverage gate)
 
-Install the coverage-gate pre-commit hook to fail commits that drop line coverage below 80% or branch coverage below 70%:
+The hook is **not installed automatically** — run the install command once per clone. After installation it runs the full test suite and the coverage gate before every commit, blocking commits that drop line coverage below 80% or branch coverage below 70% (thresholds from `docs/superpowers/coverage-config.json`, measured on the `A2lEditor.Core.Tests` report):
 
-```bash
-cp scripts/pre-commit .git/hooks/pre-commit
-chmod +x .git/hooks/pre-commit
+```powershell
+Copy-Item scripts\pre-commit .git\hooks\pre-commit
 ```
 
-The hook invokes `scripts/verify-coverage.ps1` against the most recent `coverage.cobertura.xml` produced by `dotnet test --collect:"XPlat Code Coverage"`. Skip with `git commit --no-verify` when needed.
+The hook runs `dotnet test a2l-editor.sln` (all test projects, incl. Cli.Tests) and then enforces `scripts/verify-coverage.ps1` against the `TestResults/hook-core/*/coverage.cobertura.xml` report. Skip with `git commit --no-verify` when needed.
 
 # Validate an A2L file with the CLI
 dotnet run --project src/A2lEditor.Cli -- validate samples/BmsModel.a2l

@@ -1,33 +1,39 @@
 #!/bin/sh
 # scripts/pre-commit
-# Git pre-commit hook: runs coverage gate check.
-# Install: `cp scripts/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit`
+# Git pre-commit hook: runs the full test suite + the Core coverage gate.
+# Install: `Copy-Item scripts\pre-commit .git\hooks\pre-commit` (PowerShell;
+# chmod not needed on Windows).
 
 set -e
 
-echo "[pre-commit] Running coverage gate check..."
+echo "[pre-commit] Running test suite..."
 
-# Resolve repo root from this script's location (hooks can be invoked from any cwd).
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+# Resolve repo root via git (works from .git/hooks and any cwd; resolving via
+# dirname-of-$0 breaks once this script is installed under .git/hooks).
+REPO_ROOT="$(git rev-parse --show-toplevel)"
 cd "$REPO_ROOT"
 
-# Run dotnet test with coverage. Use --nologo + --verbosity quiet so the commit
-# log stays clean. The collect flag emits TestResults/{guid}/coverage.cobertura.xml.
-dotnet test a2l-editor.sln --collect:"XPlat Code Coverage" --results-directory ./TestResults --nologo --verbosity quiet
-
+# 1) Full suite, no coverage (fast): enforces every test project incl. Cli.Tests.
+dotnet test a2l-editor.sln --nologo --verbosity quiet
 if [ $? -ne 0 ]; then
     echo "[pre-commit] dotnet test failed; commit blocked"
     exit 1
 fi
 
-# Run verify-coverage.ps1 (pwsh preferred, fall back to powershell 5.1).
-# Per spec-audit 2026-07-17: pwsh is NOT installed on this system; powershell 5.1 IS.
+# 2) Coverage gate subject: A2lEditor.Core.Tests into a dedicated directory.
+# Gating on the whole-solution run is order-dependent: whichever test project
+# finishes last provides the XML, and IntegrationTests' report covers the
+# barely-executed Cli/Core assemblies (near 0%) and would spuriously block
+# commits. Core.Tests' own report is deterministic (85.07% / 72.24% baseline).
+dotnet test tests/A2lEditor.Core.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/hook-core --nologo --verbosity quiet
+
+# 3) verify-coverage.ps1 enforces line 80% / branch 70% from
+# docs/superpowers/coverage-config.json (pwsh preferred, fall back to 5.1).
 if command -v pwsh >/dev/null 2>&1; then
-    pwsh scripts/verify-coverage.ps1
+    pwsh scripts/verify-coverage.ps1 -XmlPattern "TestResults/hook-core/*/coverage.cobertura.xml"
     RC=$?
 elif command -v powershell >/dev/null 2>&1; then
-    powershell -ExecutionPolicy Bypass -File scripts/verify-coverage.ps1
+    powershell -ExecutionPolicy Bypass -File scripts/verify-coverage.ps1 -XmlPattern "TestResults/hook-core/*/coverage.cobertura.xml"
     RC=$?
 else
     echo "[pre-commit] No PowerShell available; skipping coverage gate"

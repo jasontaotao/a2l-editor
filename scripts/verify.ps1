@@ -1,68 +1,123 @@
-# scripts/verify.ps1 - 7-stage verification (v0.1.1)
+# scripts/verify.ps1 - 8-stage verification (v0.1.2, S1-T24)
 #
 # Stages:
-# 1. dotnet format check
+# 1. dotnet format check (soft gate; legacy-file exemptions warn-only, see below)
 # 2. Build (Release)
-# 3. Core tests + coverage (collected, threshold NOT enforced - see v0.2 backlog)
-# 4. App tests + coverage (collected, threshold NOT enforced)
+# 3. Core tests + coverage  — 80% line / 70% branch ENFORCED (spec §11.8)
+# 4. App tests + coverage   — collected + reported, thresholds NOT gated (see note)
 # 5. Integration tests
+# 5b. Cli tests + coverage  — collected + reported, thresholds NOT gated (see note)
 # 6. CLI smoke (valid + invalid + missing file)
 # 7. Package (publish self-contained exe)
 #
 # Note: docs (Task 19) is a separate gate, not a verify stage.
-# Coverage threshold enforcement deferred to v0.2 per Medium scope.
+#
+# Coverage gate subjects (S1-T24 decision; full rationale in
+# .superpowers/sdd/2026-09-21-peakcan-asap2-package-s1/task-24-report.md):
+# - ENFORCED here: stage 3 (A2lEditor.Core) — the same subject the pre-commit
+#   hook gates on (Core.Tests report, deterministic single-module baseline
+#   85.07% line / 72.24% branch). Thresholds come from
+#   docs/superpowers/coverage-config.json (single source of truth).
+# - REPORTED ONLY: stages 4/5b. Their cobertura reports aggregate EVERY product
+#   assembly loaded by the test process (App report: a2l-editor 51.9% /
+#   Core 18.7% / Excel 26.9%; Cli report 33.4% line) — most product code is
+#   intentionally unexercised by those projects, so an 80% aggregate gate is
+#   mathematically unreachable and would permanently block verify. If App/Cli
+#   coverage becomes a gate later, gate per product module or add tests; do NOT
+#   lower docs/superpowers/coverage-config.json.
 # All `dotnet test` invocations use `--results-directory` (kebab-case).
 
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 
-function Get-CoverageLineRate {
-    param([string]$CoverageReportDir)
+# Single source of truth for coverage thresholds (spec §11.8).
+$configPath = Join-Path $ProjectRoot "docs/superpowers/coverage-config.json"
+$coverageConfig = Get-Content $configPath -Raw | ConvertFrom-Json
+$lineThreshold = [double]$coverageConfig.lineThreshold
+$branchThreshold = [double]$coverageConfig.branchThreshold
+
+function Get-CoverageRate {
+    param([string]$CoverageReportDir, [string]$Attribute)
     if (-not (Test-Path $CoverageReportDir)) { return $null }
     $latest = Get-ChildItem -Path $CoverageReportDir -Filter 'coverage.cobertura.xml' -Recurse |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if ($null -eq $latest) { return $null }
     [xml]$xml = Get-Content $latest.FullName
-    $rate = [double]$xml.coverage.'line-rate'
-    return [math]::Round($rate * 100, 2)
+    $node = $xml.coverage.Attributes.GetNamedItem($Attribute)
+    if ($null -eq $node) { throw "coverage XML missing attribute '$Attribute': $($latest.FullName)" }
+    return [double]$node.Value
+}
+
+function Assert-CoverageGate {
+    param([string]$Name, [double]$LineRate, [double]$BranchRate)
+    if ($null -eq $LineRate -or $null -eq $BranchRate) { throw "$Name coverage XML missing; gate cannot run" }
+    $linePct = [math]::Round($LineRate * 100, 2)
+    $branchPct = [math]::Round($BranchRate * 100, 2)
+    $lineGate = [math]::Round($lineThreshold * 100, 2)
+    $branchGate = [math]::Round($branchThreshold * 100, 2)
+    if ($LineRate -lt $lineThreshold) {
+        throw "$Name line coverage $linePct% below gate $lineGate% (spec §11.8; do not lower the threshold)"
+    }
+    if ($BranchRate -lt $branchThreshold) {
+        throw "$Name branch coverage $branchPct% below gate $branchGate% (spec §11.8; do not lower the threshold)"
+    }
+    Write-Host "$Name coverage: Line $linePct% / Branch $branchPct% (gate $lineGate%/$branchGate% PASSED)"
+}
+
+function Report-CoverageOnly {
+    param([string]$Name, [double]$LineRate, [double]$BranchRate)
+    $linePct = [math]::Round($LineRate * 100, 2)
+    $branchPct = [math]::Round($BranchRate * 100, 2)
+    Write-Host "$Name coverage (reported, not gated): Line $linePct% / Branch $branchPct% (aggregate covers whole loaded assemblies; see header note)"
 }
 
 Write-Host "=== 1. dotnet format check ==="
-# Stage 1 is a soft gate: if format check fails on pre-existing source files (e.g.
-# ENDOFLINE violations from prior tasks outside this script's scope), warn and
-# continue. Per v0.1.1 Task 18 brief: "just skip the format check stage if it
-# fails for that reason". Do not block the verify run.
+# Stage 1 is a soft gate: `dotnet format` reports WHITESPACE/ENDOFLINE violations
+# on pre-S1 legacy files that are out of S1 scope (this task deliberately does
+# NOT reformat the whole repo). Violations therefore warn and continue; new S1
+# files are expected to be format-clean.
 dotnet format $ProjectRoot --verify-no-changes --verbosity quiet
 if ($LASTEXITCODE -ne 0) {
-    Write-Warning "format check reported violations (exit $LASTEXITCODE); continuing (per v0.1.1 Task 18 brief)"
+    Write-Warning "format check reported violations (exit $LASTEXITCODE); continuing (known legacy-file exemption, see header of this stage)"
 }
 
 Write-Host "=== 2. build ==="
 dotnet build $ProjectRoot/a2l-editor.sln -c Release
 if ($LASTEXITCODE -ne 0) { throw "build failed (exit $LASTEXITCODE)" }
 
-Write-Host "=== 3. Core tests + coverage (collected) ==="
+Write-Host "=== 3. Core tests + coverage (gate enforced) ==="
 $coreResultsDir = Join-Path $ProjectRoot "TestResults/Core"
 dotnet test $ProjectRoot/tests/A2lEditor.Core.Tests -c Release `
     --no-build `
     --collect:"XPlat Code Coverage" --results-directory $coreResultsDir
 if ($LASTEXITCODE -ne 0) { throw "core tests failed (exit $LASTEXITCODE)" }
-$coreRate = Get-CoverageLineRate $coreResultsDir
-Write-Host "Core line-rate: ${coreRate}% (threshold enforcement deferred to v0.2)"
+$coreLine = Get-CoverageRate $coreResultsDir 'line-rate'
+$coreBranch = Get-CoverageRate $coreResultsDir 'branch-rate'
+Assert-CoverageGate -Name 'Core' -LineRate $coreLine -BranchRate $coreBranch
 
-Write-Host "=== 4. App tests + coverage (collected) ==="
+Write-Host "=== 4. App tests + coverage (collected + reported) ==="
 $appResultsDir = Join-Path $ProjectRoot "TestResults/App"
 dotnet test $ProjectRoot/tests/A2lEditor.App.Tests -c Release `
     --no-build `
     --collect:"XPlat Code Coverage" --results-directory $appResultsDir
 if ($LASTEXITCODE -ne 0) { throw "app tests failed (exit $LASTEXITCODE)" }
-$appRate = Get-CoverageLineRate $appResultsDir
-Write-Host "App line-rate: ${appRate}% (threshold enforcement deferred to v0.2)"
+$appLine = Get-CoverageRate $appResultsDir 'line-rate'
+$appBranch = Get-CoverageRate $appResultsDir 'branch-rate'
+Report-CoverageOnly -Name 'App' -LineRate $appLine -BranchRate $appBranch
 
 Write-Host "=== 5. Integration tests ==="
 dotnet test $ProjectRoot/tests/A2lEditor.IntegrationTests -c Release `
     --no-build
 if ($LASTEXITCODE -ne 0) { throw "integration tests failed (exit $LASTEXITCODE)" }
+
+Write-Host "=== 5b. CLI tests + coverage (collected + reported) ==="
+$cliResultsDir = Join-Path $ProjectRoot "TestResults/Cli"
+dotnet test $ProjectRoot/tests/A2lEditor.Cli.Tests -c Release --no-build `
+    --collect:"XPlat Code Coverage" --results-directory $cliResultsDir
+if ($LASTEXITCODE -ne 0) { throw "cli tests failed (exit $LASTEXITCODE)" }
+$cliLine = Get-CoverageRate $cliResultsDir 'line-rate'
+$cliBranch = Get-CoverageRate $cliResultsDir 'branch-rate'
+Report-CoverageOnly -Name 'Cli' -LineRate $cliLine -BranchRate $cliBranch
 
 Write-Host "=== 6. CLI smoke ==="
 $cliDll = Join-Path $ProjectRoot "src/A2lEditor.Cli/bin/Release/net8.0/a2l-editor.dll"
@@ -79,6 +134,10 @@ Write-Host "=== 7. package ==="
 if ($LASTEXITCODE -ne 0) { throw "package failed (exit $LASTEXITCODE)" }
 
 Write-Host ""
-Write-Host "=== ALL 7 STAGES PASSED ==="
-Write-Host "Core coverage: ${coreRate}% | App coverage: ${appRate}%"
-Write-Host "(threshold enforcement deferred to v0.2; see v0.1.1 plan v0.2 backlog)"
+Write-Host "=== ALL 8 STAGES PASSED ==="
+Write-Host ("Coverage gate (enforced): Core Line {0}% / Branch {1}% vs {2}%/{3}%" -f `
+    [math]::Round($coreLine * 100, 2), [math]::Round($coreBranch * 100, 2), `
+    [math]::Round($lineThreshold * 100, 2), [math]::Round($branchThreshold * 100, 2))
+Write-Host ("Coverage reported (not gated): App {0}%/{1}%, Cli {2}%/{3}%" -f `
+    [math]::Round($appLine * 100, 2), [math]::Round($appBranch * 100, 2), `
+    [math]::Round($cliLine * 100, 2), [math]::Round($cliBranch * 100, 2))
