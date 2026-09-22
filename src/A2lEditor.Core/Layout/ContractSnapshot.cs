@@ -89,6 +89,10 @@ public static class ContractSnapshotCodec
         WriteIndented = true,                       // 固定缩进（2 空格），稳定输出
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
+        // F1 修复（评审 Important）：枚举一律字符串编码（如 "ConversionUnsupported"），
+        // 绝不落数字——schema v1 定版后插入枚举成员（T22 补 AccessInferred 就是先例）
+        // 会让数字错位静默错义，字符串形态对重排免疫；未知字符串读入时响亮失败。
+        Converters = { new JsonStringEnumConverter() },
     };
 
     public static ContractSnapshot Build(A2lDocument doc, AcquisitionPlan plan)

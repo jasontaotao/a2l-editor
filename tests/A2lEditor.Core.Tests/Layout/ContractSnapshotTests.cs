@@ -39,7 +39,7 @@ public class ContractSnapshotTests
             MeasurementCount: 4, CharacteristicCount: 4, AxisPtsCount: 1,
             CompuMethodCount: 5, BlockCount: 1),
             "指纹要能认出是哪一版映射（对象计数，不是行数）");
-        // Suitability 是活判定（快照解出来一律 None 回放），排除后逐成员比较。
+        // 快照 record（SnapshottedContract，无 Suitability）逐成员结构比较。
         back.Contracts.Should().BeEquivalentTo(s.Contracts, o => o.WithStrictOrdering());
     }
 
@@ -54,6 +54,17 @@ public class ContractSnapshotTests
         json1.Should().NotContain("\t", "固定缩进，不吃环境的格式化配置");
     }
 
+    [Fact]
+    public void Snapshot_Enums_Encode_As_Strings_Never_Numbers()
+    {
+        // F1 修复（评审 Important）：JSON 枚举一律字符串形态——数字编码会被
+        // 插入式枚举成员静默错义（T22 补 AccessInferred 已让数字漂过一次）。
+        var json = ContractSnapshotCodec.Encode(BuildBaseline());
+        json.Should().Contain("\"cause\": \"ConversionUnsupported\"",
+            "TAB_INH 的归因 note 必须是字符串枚举");
+        json.Should().Contain("\"cause\": \"AccessInferred\"");
+        json.Should().NotMatchRegex("\"cause\":\\s*\\d", "绝不落数字");
+    }
     [Fact]
     public void Snapshot_Import_Rejects_UnknownSchemaVersion()
     {
@@ -142,7 +153,8 @@ public class ContractSnapshotTests
         s.A2l.CharacteristicCount.Should().Be(1377);
         s.A2l.AxisPtsCount.Should().Be(49);
         s.A2l.CompuMethodCount.Should().Be(195);
-        s.A2l.BlockCount.Should().BePositive();
+        s.A2l.BlockCount.Should().Be(2763,
+            "RECORD_LAYOUT 69 + GROUP 2691 + MEMORY_SEGMENT 1 + UnknownBlock 2（69/2691 是台账硬计数）");
         s.Contracts.Should().HaveCount(2391);
         s.A2lSha256.Should().NotBeEmpty();
 
