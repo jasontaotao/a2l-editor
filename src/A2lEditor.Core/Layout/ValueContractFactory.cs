@@ -226,9 +226,27 @@ internal static class Builder
 
         var segments = SegmentList(c.EcuAddress, c.EcuAddressText, total, notes, c.SourceLines.Start);
         var (conversion, unit) = ResolveCompuMethod(ctx, c.Conversion ?? string.Empty, notes, c.SourceLines.Start);
-        var (isWritable, accessSource) = ResolveAccess(
-            declaredReadOnly: TailHasReadOnlyToken(c.BodyTail) || TailHasToken(c.BodyTail, "WRITE_NO_ACCESS"),
-            inferredWritable: true, notes, c.SourceLines.Start, c.Name);
+        var readOnlyDeclared = TailHasReadOnlyToken(c.BodyTail) || TailHasToken(c.BodyTail, "WRITE_NO_ACCESS");
+        bool isWritable;
+        AccessSource accessSource;
+        if (readOnlyDeclared)
+        {
+            (isWritable, accessSource) = ResolveAccess(
+                declaredReadOnly: true, inferredWritable: false, notes, c.SourceLines.Start, c.Name);
+        }
+        else if (c.CalAccessKind is { } calKind)
+        {
+            // T23：CAL_ACCESS 是显式声明（spec §5.5-2 Declared）——真机 0 处，
+            // 人造第二基线 ConversionBaseline 的 ScaledFloat 承载这条分支。
+            // CAL_RDWR 即声明可读写；其余 kind 声明存在但不可写（语义待 S5，§4.8 不猜）。
+            accessSource = AccessSource.Declared;
+            isWritable = calKind == "CAL_RDWR";
+        }
+        else
+        {
+            (isWritable, accessSource) = ResolveAccess(
+                declaredReadOnly: false, inferredWritable: true, notes, c.SourceLines.Start, c.Name);
+        }
 
         return new ValueContract(
             c.Name, A2lObjectCategory.Characteristic, kind,
@@ -257,7 +275,15 @@ internal static class Builder
     {
         var cm = ctx.FindCompuMethod(name);
         if (cm is not null)
+        {
+            // §5.3-6：未支持的换算（TAB_INH 等）必须报出来，不能只靠 Decode 抛异常——
+            // 卡片归因显示靠这条 note（"本轮不建必须报出来而不是当成恒等"）。
+            if (cm.Conversion is UnsupportedConversion u)
+                notes.Add(new ValueNote(MissingCause.ConversionUnsupported,
+                    $"conversion '{u.Keyword}' of COMPU_METHOD '{cm.Name}' is not supported this round; " +
+                    "body preserved verbatim (spec §5.3-3/§4.8)", line));
             return (cm.Conversion, cm.Unit);
+        }
         notes.Add(new ValueNote(MissingCause.ConversionUnsupported,
             $"COMPU_METHOD '{name}' referenced but not found in document; conversion unsupported (spec §4.8)", line));
         return (new UnsupportedConversion("COMPU_METHOD", name), null);
@@ -299,11 +325,14 @@ internal static class Builder
         var result = new List<ValueSegment>();
         if (byteLength <= 0)
             return result;
-        // 位置项缺失时解析器留 0 且不带原文（Task 12 口径）——不拿 0 当地址凑数。
-        if (address is null || (address == 0 && addressText is null))
+        // §11.6：0x0 地址对象（无论显式写 0x0 还是缺位置项）都要报警催补
+        // （CollectCrossChecks 的 MissingAddress），不拿 0 当合法地址凑数——
+        // 地址 0 永远不可定位（T23 修复：显式 0x0 之前会漏进这里造出 0 地址段）。
+        if (address is null || address == 0)
         {
             notes.Add(new ValueNote(MissingCause.SegmentMissing,
-                $"ECU_ADDRESS missing, memory segment not locatable (spec §4.8, no zero-fill)", line));
+                $"ECU_ADDRESS missing or zero, memory segment not locatable " +
+                "(spec §4.8/§11.6, no zero-fill)", line));
             return result;
         }
         result.Add(new ValueSegment(address.Value, byteLength, 0, 0));
@@ -365,7 +394,3 @@ internal static class Builder
     private static double? ParseLimit(string? text) =>
         double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
 }
-
-
-
-

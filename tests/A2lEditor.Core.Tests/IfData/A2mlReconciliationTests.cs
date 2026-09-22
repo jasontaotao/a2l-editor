@@ -81,6 +81,21 @@ public class A2mlReconciliationTests
 
     // Step 4：枚举值也要对——BYTE_ORDER 码表是 OPTIONAL_CMD 那 52 条命令字节的
     // 同源（S2 主站编码直接用），错了总线上一帧都看不出来。
+
+    // T19 F1（T23 承接）：OPTIONAL_CMD 52 条全量值序列对账——之前只有双侧条数 +
+    // 15 条真机成员校验，码表内容本身没对过；S2 主站编码直接用这张表，抄错一条
+    // 命令字节就发错帧，必须逐条 Equal（与 BYTE_ORDER 同模式）。
+    [Fact]
+    public void OptionalCmd_Enum_Values_Match_A2ml_FullSequence()
+    {
+        // OPTIONAL_CMD 在 A2ML 里是 ("OPTIONAL_CMD" enum {…})* 重复 tag，
+        // 不是 Protocol_Layer 的具名位置项——走 EnumValuesOf 取全序列。
+        var a2ml = Scanner.EnumValuesOf("OPTIONAL_CMD");
+        a2ml.Should().HaveCount(52, "A2ML 36-87 行");
+        XcpSchema.EnumOf("PROTOCOL_LAYER", "OPTIONAL_CMD")
+            .Select(v => (v.Name, int.Parse(v.Value, System.Globalization.CultureInfo.InvariantCulture)))
+            .Should().Equal(a2ml, "52 条命令码表必须逐条一致");
+    }
     [Fact]
     public void ByteOrder_Enum_Values_Match_A2ml()
     {

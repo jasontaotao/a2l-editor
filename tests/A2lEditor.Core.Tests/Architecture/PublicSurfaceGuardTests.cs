@@ -115,7 +115,15 @@ public class PublicSurfaceGuardTests
         // 是适配性路由位（无来源的位不置位，§5.6 判据 3）。AcquisitionSuitability 续形
         // （Routes/Reasons）不新增类型。
         "A2lEditor.Core.Layout.AcquisitionPlan", "A2lEditor.Core.Layout.AcquisitionRoute",
-        // Package facade (1)
+        // Layout (5) — S1-T23：契约快照（spec §5.3-5/§5.3-6）。ContractSnapshot/
+        // A2lFingerprint/SnapshottedContract/SnapshottedConversion 是 S4 记录文件的
+        // JSON 契约面（快照字段值类型平铺，判别符改名也读得回；Conversion 平铺形状
+        // 不复用多态 CompuConversion——brief 预计 ~106，多出的就是 SnapshottedConversion）。
+        // ContractSnapshotCodec 是编解码入口（只靠快照也能 Decode，spec §5.3-5 硬要求）；
+        // Asap2PackageApi.ExportSnapshot/ImportSnapshot 经它落。
+        "A2lEditor.Core.Layout.ContractSnapshot", "A2lEditor.Core.Layout.A2lFingerprint",
+        "A2lEditor.Core.Layout.SnapshottedContract", "A2lEditor.Core.Layout.SnapshottedConversion",
+        "A2lEditor.Core.Layout.ContractSnapshotCodec",        // Package facade (1)
         "A2lEditor.Core.Asap2PackageApi",
     };
 
@@ -147,8 +155,8 @@ public class PublicSurfaceGuardTests
         // AccessSource/A2lObjectCategory/DecodeException/ValueContractFactory——spec §5.2/§5.3）。
         // 100 → 102（S1-T22）：AcquisitionPlan（反查索引）+ AcquisitionRoute（路由位）；
         // AcquisitionSuitability 续形（Routes/Reasons）不新增类型。
-        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(102);
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(107);
+        // 102 → 107（S1-T23）：契约快照 5 个（ContractSnapshot/A2lFingerprint/
+        // SnapshottedContract/SnapshottedConversion/ContractSnapshotCodec，spec §5.3-5/§5.3-6）。
     }
 }
-
-

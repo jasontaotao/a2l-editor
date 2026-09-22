@@ -15,30 +15,45 @@ public sealed class ContractSet
     private readonly IReadOnlyList<ValueContract> _all;
 
     public ContractSet(A2lDocument doc)
+        // 快照解码（T23）没有 A2L 可挂——内部 ctor 先挂一个空壳，这里覆盖回真文档。
+        : this(BuildAll(doc))
     {
         Document = doc;
-        var all = new List<ValueContract>();
+    }
+
+    /// <summary>
+    /// S1-T23：快照解码入口（ContractSnapshotCodec.DecodeContracts）——
+    /// 合同已脱离 A2L（spec §5.3-5），Document 是空壳占位，只读集合语义不变。
+    /// </summary>
+    internal ContractSet(IReadOnlyList<ValueContract> contracts)
+    {
+        Document = new A2lDocument(A2lVersion.V1_6x, string.Empty, string.Empty, string.Empty,
+            null, Array.Empty<A2lModule>(), string.Empty, 0);
+        var all = new List<ValueContract>(contracts);
         var byName = new Dictionary<string, ValueContract>(StringComparer.Ordinal);
-        foreach (var module in doc.Modules)
-        {
-            foreach (var m in module.Measurements)
-                Add(all, byName, ValueContractFactory.For(doc, m));
-            foreach (var c in module.Characteristics)
-                Add(all, byName, ValueContractFactory.For(doc, c));
-            foreach (var a in module.AxisPts)
-                Add(all, byName, ValueContractFactory.For(doc, a));
-        }
+        // 重名保留第一个（与 A2L 路径同一口径；快照名字来自解析结果，理论无重名）。
+        foreach (var c in all)
+            if (!byName.ContainsKey(c.ObjectName))
+                byName.Add(c.ObjectName, c);
         _all = all;
         _byName = byName;
     }
 
-    private static void Add(List<ValueContract> all, Dictionary<string, ValueContract> byName, ValueContract contract)
+    private static IReadOnlyList<ValueContract> BuildAll(A2lDocument doc)
     {
-        all.Add(contract);
-        // 重名保留第一个（A2L 对象名理论上唯一；真机样本实测无重名）。
-        if (!byName.ContainsKey(contract.ObjectName))
-            byName.Add(contract.ObjectName, contract);
+        var all = new List<ValueContract>();
+        foreach (var module in doc.Modules)
+        {
+            foreach (var m in module.Measurements)
+                all.Add(ValueContractFactory.For(doc, m));
+            foreach (var c in module.Characteristics)
+                all.Add(ValueContractFactory.For(doc, c));
+            foreach (var a in module.AxisPts)
+                all.Add(ValueContractFactory.For(doc, a));
+        }
+        return all;
     }
+
 
     /// <summary>原文档引用（S1-T22 反查索引按模块遍历对象时复用，不复制第二份模型）。</summary>
     public A2lDocument Document { get; }

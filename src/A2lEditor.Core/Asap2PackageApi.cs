@@ -170,8 +170,51 @@ public static class Asap2PackageApi
             }
         }
 
+        // §11.6：地址为 0x0 的对象是"地址缺失"的真实样本——报警催补（从 MAP/ELF
+        // 回填），不拿 0 当合法地址。一个对象一条 note（计数 = 对象数；真机恰 5 个，
+        // 全在 CHARACTERISTIC 上，spec §4.6 普查实测）。T23：位置项缺失（null）由
+        // 解析期警告覆盖，这里只管显式 0x0。
+        foreach (var module in doc.Modules)
+        {
+            foreach (var m in module.Measurements)
+                if (m.EcuAddress == 0)
+                    notes.Add(new ValidationNote(
+                        CrossCheckKind.MissingAddress,
+                        $"MEASUREMENT '{m.Name}' (line {m.SourceLines.Start}) has ECU_ADDRESS 0x0; " +
+                        "地址待回填，A2L 原样保留，不拿 0 当合法地址 (spec §11.6)",
+                        new[] { m.SourceLines.Start }, ErrorSeverity.Warning));
+            foreach (var c in module.Characteristics)
+                if (c.EcuAddress is 0)
+                    notes.Add(new ValidationNote(
+                        CrossCheckKind.MissingAddress,
+                        $"CHARACTERISTIC '{c.Name}' (line {c.SourceLines.Start}) has address 0x0; " +
+                        "地址待回填，A2L 原样保留，不拿 0 当合法地址 (spec §11.6)",
+                        new[] { c.SourceLines.Start }, ErrorSeverity.Warning));
+            foreach (var a in module.AxisPts)
+                if (a.EcuAddress is 0)
+                    notes.Add(new ValidationNote(
+                        CrossCheckKind.MissingAddress,
+                        $"AXIS_PTS '{a.Name}' (line {a.SourceLines.Start}) has address 0x0; " +
+                        "地址待回填，A2L 原样保留，不拿 0 当合法地址 (spec §11.6)",
+                        new[] { a.SourceLines.Start }, ErrorSeverity.Warning));
+        }
+
         return notes;
     }
+
+    /// <summary>
+    /// S1-T23：契约快照导出（spec §5.3-5/§5.3-6）。S4 记录文件只存原始值 + 快照；
+    /// 指纹三样齐全（SHA-256 + 对象计数 + 包版本），换一版 A2L 也能认出旧记录。
+    /// </summary>
+    public static ContractSnapshot ExportSnapshot(A2lDocument doc, AcquisitionPlan plan) =>
+        ContractSnapshotCodec.Build(doc, plan);
+
+    /// <summary>
+    /// spec §5.3-5 硬要求：只靠快照也能 Decode——产出脱离 A2L 的合同集，
+    /// 采集适配性一律"仅回放"（ReplayOnly），不给能采集的假象。
+    /// </summary>
+    public static ContractSet ImportSnapshot(string json) =>
+        ContractSnapshotCodec.DecodeContracts(json);
 
     /// <summary>
     /// MOD_COMMON 块内 BYTE_ORDER 值 token 的真机行号：SourceText 逐行找以 BYTE_ORDER
@@ -195,4 +238,3 @@ public static class Asap2PackageApi
         return modCommon.SourceLines.Start;
     }
 }
-

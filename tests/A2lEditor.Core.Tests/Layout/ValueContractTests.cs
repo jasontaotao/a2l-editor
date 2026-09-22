@@ -467,7 +467,3 @@ public class ValueContractTests
         return ByteLayout.SizeOf(Enum.Parse<A2lDataType>(entry.DataType, true));
     }
 }
-
-
-
-

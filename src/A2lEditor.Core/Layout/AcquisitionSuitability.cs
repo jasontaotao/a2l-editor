@@ -60,6 +60,34 @@ public sealed class AcquisitionSuitability
         Reasons = reasons;
     }
 
+    // 内部全量构造：快照解码等"已判定完成"的场景复用，不再重新推导路由位。
+    internal AcquisitionSuitability(
+        bool eligibleForDaq, bool needsSplitAtDaqPacking, uint maxOdtEntrySizeDaq,
+        AcquisitionRoute routes, IReadOnlyList<string> reasons)
+    {
+        EligibleForDaq = eligibleForDaq;
+        NeedsSplitAtDaqPacking = needsSplitAtDaqPacking;
+        MaxOdtEntrySizeDaq = maxOdtEntrySizeDaq;
+        Routes = routes;
+        Reasons = reasons;
+    }
+
+    /// <summary>
+    /// S1-T23（spec §5.3-5）：从 ContractSnapshot 解出的合同只回放——脱离 A2L 之后
+    /// 采集适配性无从判定，路由位显式全空，理由说出口，绝不给"能采集"的假象。
+    /// </summary>
+    public static AcquisitionSuitability ReplayOnly(int totalByteLength) => new(
+        eligibleForDaq: false,
+        needsSplitAtDaqPacking: false,
+        maxOdtEntrySizeDaq: 0,
+        routes: AcquisitionRoute.None,
+        reasons: new[]
+        {
+            "Replay-only contract restored from ContractSnapshot (spec §5.3-5): the A2L is " +
+            "not available, acquisition suitability cannot be re-judged " +
+            $"(snapshot TotalByteLength={totalByteLength}); records may be replayed, never acquired",
+        });
+
     public bool NeedsSplitAtDaqPacking { get; }
 
     public bool EligibleForDaq { get; }

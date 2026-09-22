@@ -52,4 +52,3 @@ public class ByteLayoutTests
         act.Should().Throw<DecodeException>().Which.Cause.Should().Be(MissingCause.ConversionUnsupported);
     }
 }
-

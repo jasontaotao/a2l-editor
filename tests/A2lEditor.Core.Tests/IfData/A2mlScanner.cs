@@ -133,6 +133,20 @@ public sealed partial class A2mlScanner
         throw new KeyNotFoundException($"A2mlScanner: enum tag '{tagName}' not found");
     }
 
+    /// <summary>按 tag 名取枚举值全序列（T23 承接 T19 F1：OPTIONAL_CMD 52 条逐条对账用）。</summary>
+    public IReadOnlyList<(string Name, int Value)> EnumValuesOf(string tagName)
+    {
+        foreach (var body in _structs.Values)
+        {
+            for (var i = 0; i < body.Count; i++)
+            {
+                var code = StripComments(body[i]).Trim();
+                if (!code.Contains("\"" + tagName + "\" enum")) continue;
+                return CollectEnumValues(body, code, i, out _);
+            }
+        }
+        throw new KeyNotFoundException($"A2mlScanner: enum tag '{tagName}' not found");
+    }
     // enum { … } 跨多行：从起始行走到配平的收括号，收 "NAME" = value 序列，返回结束行号。
     private static List<(string Name, int Value)> CollectEnumValues(
         IReadOnlyList<string> body, string firstCode, int start, out int lastLine)
