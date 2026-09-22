@@ -600,7 +600,11 @@ public sealed class Asap131Parser
         string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
         // 换算类型是关键字（RAT_FUNC/IDENTICAL/TAB_VERB/TAB_INH/TAB_NOINTP）：
         // Keyword 与 Identifier 都得接受，否则整块头部错位且零警告。
-        var type = ConsumeWordOrEmpty();
+        // 防御：畸形头部绝不能吃掉 /begin 或 /end，否则会吞掉外层块边界且零警告。
+        var type = Current.Kind is TokenKind.Keyword or TokenKind.Identifier &&
+                   !Current.Text.Equals("/begin", StringComparison.OrdinalIgnoreCase) &&
+                   !Current.Text.Equals("/end", StringComparison.OrdinalIgnoreCase)
+            ? Consume().Text : "";
         var fmt = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
         var unit = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
 
@@ -611,7 +615,7 @@ public sealed class Asap131Parser
         {
             if (TryConsumeKeyword("COEFFS") || TryConsumeKeyword("COEFFS_LINEAR"))
             {
-                int count = 6;   // COEFFS_LINEAR 只有 2 个，见下面按实际 token 数收
+                int count = 6;   // COEFFS_LINEAR 的循环会在第 2 个 Number 后自然停止
                 for (int i = 0; i < count && Current.Kind == TokenKind.Number; i++)
                     if (double.TryParse(Consume().Text, NumberStyles.Float,
                             CultureInfo.InvariantCulture, out var d)) coeffs[i] = d;

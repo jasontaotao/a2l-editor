@@ -49,6 +49,23 @@ public class CompuMethodHeaderTests
     }
 
     [Fact]
+    public void MalformedHead_DoesNotSwallowBlockBoundary()
+    {
+        // /end-guard：畸形头部（type 缺失）绝不能把 /end 吃进 type 槽，
+        // 否则 body 循环吞掉外层块边界，后随块整块消失且零警告。
+        var text =
+            "ASAP2_VERSION 1 40\n/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+            "/begin COMPU_METHOD CM \"d\"\n/end COMPU_METHOD\n" +
+            "/begin COMPU_METHOD CM2 \"d2\"\n  IDENTICAL \"%d\" \"-\"\n/end COMPU_METHOD\n" +
+            "/end MODULE\n/end PROJECT\n";
+        var cms = Asap131Parser.ParseText(text).Value!.Modules[0].CompuMethods;
+        cms.Single(c => c.Name == "CM").ConversionType.Should().Be("");
+        var cm2 = cms.Single(c => c.Name == "CM2");
+        cm2.ConversionType.Should().Be("IDENTICAL");
+        cm2.Format.Should().Be("%d");
+    }
+
+    [Fact]
     public void BmsModelSample_CompuMethods_AlsoFilled()
     {
         var all = A2lDocument.LoadFromFile("samples/BmsModel.a2l")
