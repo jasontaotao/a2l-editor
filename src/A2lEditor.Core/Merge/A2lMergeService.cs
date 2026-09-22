@@ -458,7 +458,8 @@ public sealed class A2lMergeService : IA2lMergeService
 
     /// <summary>
     /// 结构相等比较：record 默认 Equals 对 IReadOnlyList 集合成员只比引用，
-    /// 独立解析出的同名块（RECORD_LAYOUT.Entries / GROUP.RefMeasurements 等）会被误判为"已改动"。
+    /// 独立解析出的同名块（RECORD_LAYOUT.Entries / GROUP 的 RefMeasurements/AllRefMeasurements、
+    /// S1-T9 新增的 SubGroups/RefGroups 等）会被误判为"已改动"。
     /// 集合成员逐元素递归比较；record 逐属性递归比较；基元/字符串走默认相等性。
     /// </summary>
     private static bool DeepEquals(object? x, object? y)

@@ -43,12 +43,15 @@ public class RealSampleBaselineTests
     [Fact]
     public void RealSample_CurrentWarningCensus_IsTheKnownDefectList()
     {
-        // Task 8 把 REF_* 归零；S1-T5 已把 MEMORY_SEGMENT 归零；Task 11/13/14/15 把 IF_DATA 归零。
+        // S1-T9 修好 SkipToMatchingEnd 不吃 Identifier 块名 + GROUP/SUB_GROUP 递归归属后，
+        // REF_* 外泄归零（refs 挂到所属 GROUP 上，见 GroupAttributionTests）；
+        // S1-T5 已把 MEMORY_SEGMENT 归零；Task 11/13/14/15 把 IF_DATA 归零；
+        // A2ML 按设计保留原样保真。剩余 3 条 = IF_DATA 2 + A2ML 1（实测，brief 预估的 4 不含 MEMORY_SEGMENT 已清）。
         var census = SampleFiles.WarningCensus(Asap131Parser.ParseFile(SampleFiles.RealPath));
-        census.Should().ContainKey("REF_MEASUREMENT").WhoseValue.Should().Be(23);
-        census.Should().ContainKey("REF_CHARACTERISTIC").WhoseValue.Should().Be(6);
+        census.Should().NotContainKey("REF_MEASUREMENT");
+        census.Should().NotContainKey("REF_CHARACTERISTIC");
         census.Should().ContainKey("IF_DATA").WhoseValue.Should().Be(2);
         census.Should().ContainKey("A2ML").WhoseValue.Should().Be(1);
-        census.Values.Sum().Should().Be(32);
+        census.Values.Sum().Should().Be(3);
     }
 }

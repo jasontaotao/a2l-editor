@@ -364,19 +364,45 @@ public sealed class A2lDocumentWriter
         WriteEscapedString(sw, g.LongIdentifier);
         if (g.IsRoot) sw.Write(" ROOT");
         sw.WriteLine();
-        if (g.RefMeasurements.Count > 0)
+        WriteRefBlocks(sw, g.RefMeasurements, g.RefCharacteristics);
+        // S1-T9：SUB_GROUP 递归写出——RefGroups 的名字序列必须出来，丢了就是丢数据。
+        if (g.RefGroups is { Count: > 0 })
         {
-            sw.Write(" /begin REF_MEASUREMENT");
-            foreach (var r in g.RefMeasurements) { sw.Write(' '); sw.Write(r); }
-            sw.WriteLine(" /end REF_MEASUREMENT");
+            sw.Write(" /begin SUB_GROUP");
+            foreach (var r in g.RefGroups) { sw.Write(' '); sw.Write(r); }
+            sw.WriteLine(" /end SUB_GROUP");
         }
-        if (g.RefCharacteristics.Count > 0)
+        if (g.SubGroups is { Count: > 0 })
         {
-            sw.Write(" /begin REF_CHARACTERISTIC");
-            foreach (var r in g.RefCharacteristics) { sw.Write(' '); sw.Write(r); }
-            sw.WriteLine(" /end REF_CHARACTERISTIC");
+            foreach (var sub in g.SubGroups)
+            {
+                sw.Write(" /begin SUB_GROUP ");
+                sw.Write(sub.Name);
+                sw.Write(' ');
+                WriteEscapedString(sw, sub.LongIdentifier);
+                sw.WriteLine();
+                WriteRefBlocks(sw, sub.RefMeasurements, sub.RefCharacteristics);
+                sw.WriteLine(" /end SUB_GROUP");
+            }
         }
         sw.WriteLine("/end GROUP");
+    }
+
+    private static void WriteRefBlocks(TextWriter sw, IReadOnlyList<string> refMeasurements,
+        IReadOnlyList<string> refCharacteristics)
+    {
+        if (refMeasurements.Count > 0)
+        {
+            sw.Write(" /begin REF_MEASUREMENT");
+            foreach (var r in refMeasurements) { sw.Write(' '); sw.Write(r); }
+            sw.WriteLine(" /end REF_MEASUREMENT");
+        }
+        if (refCharacteristics.Count > 0)
+        {
+            sw.Write(" /begin REF_CHARACTERISTIC");
+            foreach (var r in refCharacteristics) { sw.Write(' '); sw.Write(r); }
+            sw.WriteLine(" /end REF_CHARACTERISTIC");
+        }
     }
 
     private static void WriteAxisDescr(TextWriter sw, A2lAxisDescr a)

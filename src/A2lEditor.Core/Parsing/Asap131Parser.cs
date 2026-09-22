@@ -38,8 +38,9 @@ public sealed class Asap131Parser
     // SkipToMatchingEnd 之后调用：Current 是块后的第一个 token（或 Eof）。
     private A2lUnknownBlock CaptureRawBlock(string blockType, int startLine, int startCol)
     {
-        // "/end <NAME>" 的 NAME 不在关键字表时是 Identifier，
-        // SkipToMatchingEnd 的收尾 TryConsumeKeyword("/end") 不会消费它 —— 补吃，保证 span 完整。
+        // "/end <NAME>" 的 NAME 不在关键字表时是 Identifier。
+        // S1-T9 起 SkipToMatchingEnd 已自己补吃 Identifier 块名，这里保留为双保险
+        //（防 /end 名为 Keyword 形态等残余路径），保证 span 完整。
         if (Current.Kind == TokenKind.Identifier && Current.Text == blockType)
             Consume();
         int start = OffsetOf(startLine, startCol);
@@ -671,27 +672,102 @@ public sealed class Asap131Parser
     private A2lGroup ParseGroup()
     {
         int startLine = Current.Line;
-        var name = Current.Kind == TokenKind.Identifier ? Consume().Text : "<error>";
+        // "Root" 这种组名会被 lexer 判成 ROOT 关键字（OrdinalIgnoreCase）；
+        // 按语法 ROOT 标志固定出现在 name longId 之后，所以名字后跟 StringLiteral
+        // 时它只能是组名，不是 ROOT 标志。
+        string name =
+            Current.Kind == TokenKind.Identifier ||
+            (Current.Kind == TokenKind.Keyword &&
+             Current.Text.Equals("ROOT", StringComparison.OrdinalIgnoreCase) &&
+             Peek(1).Kind == TokenKind.StringLiteral)
+                ? Consume().Text : "<error>";
         string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
         bool isRoot = TryConsumeKeyword("ROOT");
 
         var refMeasurements = new List<string>();
         var refCharacteristics = new List<string>();
+        var subGroups = new List<A2lGroup>();   // S1-T9：自带 REF_* 的命名 SUB_GROUP
+        var refGroups = new List<string>();     // S1-T9：只列子组名的 SUB_GROUP
         while (TryConsumeKeyword("/begin"))
         {
+            bool isSubGroup = false;
             if (TryConsumeKeyword("REF_MEASUREMENT"))
                 while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.StringLiteral)
                     refMeasurements.Add(Consume().Text);
             else if (TryConsumeKeyword("REF_CHARACTERISTIC"))
                 while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.StringLiteral)
                     refCharacteristics.Add(Consume().Text);
+            // SUB_GROUP 不在关键字表（真机上是 Identifier），TryConsumeKeyword 只认
+            // Keyword 形态 —— 按文本匹配两种形态都接住。
+            else if ((Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier) &&
+                     string.Equals(Current.Text, "SUB_GROUP", StringComparison.OrdinalIgnoreCase))
+            {
+                Consume();
+                ParseSubGroup(refGroups, subGroups);
+                isSubGroup = true;
+            }
+            else
+                SkipToMatchingEnd();
+            TryConsumeKeyword("/end");
+            // SUB_GROUP 的收尾块名是 Identifier，TryConsumeKeyword 吃不掉；残留会让
+            // 本循环提前结束、REF_* 漏到模块层 —— 仅在刚收过 SUB_GROUP 时补吃。
+            if (isSubGroup && Current.Kind == TokenKind.Identifier &&
+                string.Equals(Current.Text, "SUB_GROUP", StringComparison.OrdinalIgnoreCase))
+                Consume();
+        }
+        TryConsumeKeyword("/end");
+        return new A2lGroup(name, longId, isRoot, refMeasurements, refCharacteristics,
+            new LineRange(startLine, Current.Line), subGroups, refGroups);
+    }
+
+    // S1-T9：SUB_GROUP 两种形态都要活——
+    // ① 只列子组名：/begin SUB_GROUP \n Child_A Child_B \n /end SUB_GROUP（真机形状）；
+    // ② 命名形态：/begin SUB_GROUP Name "longId" [/begin REF_* … /end] \n /end SUB_GROUP。
+    // 判据是"SUB_GROUP 块内有没有 /begin"，不是猜名字个数。
+    private void ParseSubGroup(List<string> refGroups, List<A2lGroup> subGroups)
+    {
+        int startLine = Current.Line;
+        if (!SubGroupBlockContainsBegin())
+        {
+            // 形态①：全部是子组名，塞进父组 RefGroups；/end 交给 ParseGroup 的循环收。
+            while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.StringLiteral)
+                refGroups.Add(Consume().Text);
+            return;
+        }
+
+        // 形态②：name longId 后跟自带 REF_* 子块。
+        string subName = Current.Kind == TokenKind.Identifier ? Consume().Text : "<error>";
+        string subLongId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
+        var subRefsM = new List<string>();
+        var subRefsC = new List<string>();
+        while (TryConsumeKeyword("/begin"))
+        {
+            if (TryConsumeKeyword("REF_MEASUREMENT"))
+                while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.StringLiteral)
+                    subRefsM.Add(Consume().Text);
+            else if (TryConsumeKeyword("REF_CHARACTERISTIC"))
+                while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.StringLiteral)
+                    subRefsC.Add(Consume().Text);
             else
                 SkipToMatchingEnd();
             TryConsumeKeyword("/end");
         }
-        TryConsumeKeyword("/end");
-        return new A2lGroup(name, longId, isRoot, refMeasurements, refCharacteristics,
-            new LineRange(startLine, Current.Line));
+        subGroups.Add(new A2lGroup(subName, subLongId, false, subRefsM, subRefsC,
+            new LineRange(startLine, Current.Line)));
+        // /end 与 Identifier 块名由 ParseGroup 的循环统一收。
+    }
+
+    // 从当前位置（SUB_GROUP 名之后）向前扫到本块的 /end：中途出现 /begin 即形态②。
+    private bool SubGroupBlockContainsBegin()
+    {
+        for (int i = _pos; i < _tokens.Count; i++)
+        {
+            var tok = _tokens[i];
+            if (tok.Kind != TokenKind.Keyword) continue;
+            if (tok.Text == "/begin") return true;
+            if (tok.Text == "/end") return false;
+        }
+        return false;
     }
 
     private A2lAxisDescr ParseAxisDescr()
@@ -842,11 +918,12 @@ public sealed class Asap131Parser
             }
             if (depth > 0) Consume();
         }
-        // 关闭 Plan v0.1.1 verify-bug.md Risks #1: consume the terminating /end
-        // BLOCK_NAME pair that brought depth to 0. Reuses TryConsumeKeyword's
-        // built-in block-name consume (L387-392). All 4 callers (ParseModule
-        // default, ParseGroup else) become safe — no caller change needed.
-        if (depth == 0) TryConsumeKeyword("/end");
+        // 关闭 Plan v0.1.1 verify-bug.md Risks #1（原注释保留）：吃掉把 depth 归零的那对 /end BLOCK_NAME。
+        // S1-T9：块名大多是 **Identifier**（SUB_GROUP / MEMORY_SEGMENT / IF_DATA …），
+        // TryConsumeKeyword 只吃 Keyword 形态，残留块名会让上层循环提前结束
+        // （GROUP 那 29 条警告就是这么来的），所以这里补吃 Identifier 形态。
+        if (depth == 0 && TryConsumeKeyword("/end") && Current.Kind == TokenKind.Identifier)
+            Consume();
     }
 
     private Token Current => _tokens[_pos];

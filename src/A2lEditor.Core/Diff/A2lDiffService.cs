@@ -495,15 +495,14 @@ public sealed class A2lDiffService : IA2lDiffService
         AddIfChanged(c, "LongIdentifier", left.LongIdentifier, right.LongIdentifier);
         AddIfChanged(c, "IsRoot", left.IsRoot.ToString(), right.IsRoot.ToString());
 
-        // REF_MEASUREMENT
-        var leftRefs = FormatStringList(left.RefMeasurements);
-        var rightRefs = FormatStringList(right.RefMeasurements);
+        // S1-T9：用递归展平的 refs，SUB_GROUP 里的变化不能漏。
+        var leftRefs = FormatStringList(left.AllRefMeasurements);
+        var rightRefs = FormatStringList(right.AllRefMeasurements);
         if (!string.Equals(leftRefs, rightRefs, StringComparison.Ordinal))
             c.Add(new FieldChange("RefMeasurements", Truncate(leftRefs), Truncate(rightRefs)));
 
-        // REF_CHARACTERISTIC
-        var leftChars = FormatStringList(left.RefCharacteristics);
-        var rightChars = FormatStringList(right.RefCharacteristics);
+        var leftChars = FormatStringList(left.AllRefCharacteristics);
+        var rightChars = FormatStringList(right.AllRefCharacteristics);
         if (!string.Equals(leftChars, rightChars, StringComparison.Ordinal))
             c.Add(new FieldChange("RefCharacteristics", Truncate(leftChars), Truncate(rightChars)));
 
