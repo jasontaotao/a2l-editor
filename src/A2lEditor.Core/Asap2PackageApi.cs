@@ -1,4 +1,5 @@
 using A2lEditor.Core.IfData;
+using A2lEditor.Core.Layout;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
 
@@ -36,6 +37,12 @@ public static class Asap2PackageApi
     /// 真机数据的跨块一致性检查（spec §4.7 的三处矛盾）。Task 14/16/17/18 各往里加一种
     /// 检查；本任务只做 §4.7-a 的字节序冲突提醒。
     /// </summary>
+    /// <summary>
+    /// S1-T21: 解码链入口（spec §5.2/§5.3-1）——解析期一次把全文档对象建好成
+    /// ContractSet；S2 收包线程只查它，不现建。ValueContractFactory.For 是
+    /// "只要一个对象"的便捷入口，同一条实现路径。
+    /// </summary>
+    public static ContractSet Contracts(A2lDocument doc) => new(doc);
     public static IReadOnlyList<ValidationNote> CollectCrossChecks(A2lDocument doc)
     {
         var notes = new List<ValidationNote>();
@@ -151,3 +158,4 @@ public static class Asap2PackageApi
         return modCommon.SourceLines.Start;
     }
 }
+

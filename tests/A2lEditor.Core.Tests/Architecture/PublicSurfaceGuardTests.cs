@@ -95,6 +95,20 @@ public class PublicSurfaceGuardTests
         "A2lEditor.Core.Model.CompuFormula",
         // Layout (2) — S1-T20：受限 FORM 求值器（§5.3-3 FORM 换算要能解码；S3 解码链消费）。
         "A2lEditor.Core.Layout.FormExpression", "A2lEditor.Core.Layout.FormNotSupportedException",
+        // Layout (13) — S1-T21：解码链（spec §5.2/§5.3）。ValueContract/ContractSet 是
+        // Asap2PackageApi.Contracts(doc) 的返回面（S2 收包线程查询 + Task 22 索引 +
+        // Task 25 host 消费）；ByteLayout/ValueSegment/AxisInfo 是合同成员类型；
+        // ValueNote/MissingCause 是 §5.3-6 归因枚举的承载；AccessSource/A2lObjectCategory
+        // 是 §5.5-2 权限推断与对象类别；DecodeException 是 §4.8 解码失败的异常出口；
+        // ValueFragment 是 §5.3-2 反查索引的返回形状；AcquisitionSuitability 是
+        // §11.5 获取方式适配性判定（Task 22 续形）。
+        "A2lEditor.Core.Layout.ValueContract", "A2lEditor.Core.Layout.ValueContractFactory",
+        "A2lEditor.Core.Layout.ContractSet", "A2lEditor.Core.Layout.ValueFragment",
+        "A2lEditor.Core.Layout.ValueSegment", "A2lEditor.Core.Layout.AxisInfo",
+        "A2lEditor.Core.Layout.AcquisitionSuitability", "A2lEditor.Core.Layout.ByteLayout",
+        "A2lEditor.Core.Layout.ValueNote", "A2lEditor.Core.Layout.MissingCause",
+        "A2lEditor.Core.Layout.AccessSource", "A2lEditor.Core.Layout.A2lObjectCategory",
+        "A2lEditor.Core.Layout.DecodeException",
         // Package facade (1)
         "A2lEditor.Core.Asap2PackageApi",
     };
@@ -122,7 +136,11 @@ public class PublicSurfaceGuardTests
         // 75 → 76（S1-T18）：XcpAddressMap（地址翻译入口，S2/S5 的唯一查询面）。
         // 76 → 87（S1-T20）：CompuConversion 家族 9 个（多态换算代数 + CompuFormula）
         // + Layout 2 个（FormExpression/FormNotSupportedException，受限 FORM 文法）。
-        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(87);
+        // 87 → 100（S1-T21）：Layout 解码链 13 个（ValueContract/ContractSet/ValueFragment/
+        // ValueSegment/AxisInfo/AcquisitionSuitability/ByteLayout/ValueNote/MissingCause/
+        // AccessSource/A2lObjectCategory/DecodeException/ValueContractFactory——spec §5.2/§5.3）。
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(100);
     }
 }
+
 
