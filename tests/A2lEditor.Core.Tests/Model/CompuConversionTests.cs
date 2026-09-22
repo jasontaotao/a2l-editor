@@ -104,6 +104,53 @@ public class CompuConversionTests
     }
 
     // ------------------------------------------------------------------
+    // F1 fix：COEFFS_LINEAR 残缺/超量的 §4.8 防线
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void CoeffsLinear_NoNumbers_Is_Degenerate_Not_Silent_Zero()
+    {
+        var r = Asap131Parser.ParseText(CompuMethodWith("LINEAR", "COEFFS_LINEAR"));
+        r.Errors.Should().Contain(e => e.Message.Contains("degenerate"));
+        r.Value!.Modules[0].CompuMethods[0].Conversion.Should().BeOfType<UnsupportedConversion>();
+    }
+
+    [Fact]
+    public void CoeffsLinear_OneNumber_Is_Degenerate_Not_FakeZeroB()
+    {
+        var r = Asap131Parser.ParseText(CompuMethodWith("LINEAR", "COEFFS_LINEAR 2.5"));
+        r.Errors.Should().Contain(e => e.Message.Contains("degenerate"),
+            "残缺 COEFFS_LINEAR 静默补 (2.5, 0) 就是伪造换算（§4.8）");
+        r.Value!.Modules[0].CompuMethods[0].Conversion.Should().BeOfType<UnsupportedConversion>();
+    }
+
+    [Fact]
+    public void CoeffsLinear_ExcessNumbers_Go_To_Tail_Not_Silently_Dropped()
+    {
+        // 只消费 2 个，剩余 4 个数字必须进"未消费尾"，绝不静默丢（评审 F1.2）
+        var r = Asap131Parser.ParseText(CompuMethodWith("LINEAR", "COEFFS_LINEAR 1 2 3 4 5 6"));
+        var cm = r.Value!.Modules[0].CompuMethods[0];
+        cm.Conversion.Should().Be(new CoeffsLinearConversion(1, 2));
+        cm.UnsupportedBody.Should().NotBeNull();
+        cm.UnsupportedBody.Should().Contain("3 4 5 6");
+        r.Errors.Should().Contain(e => e.Severity == ErrorSeverity.Warning &&
+            e.Message.Contains("not modelled"));
+    }
+
+    // ------------------------------------------------------------------
+    // F2 fix：InverseRatFunc 二次分支行为钉死（双根歧义按量程裁剪 parked S5）
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void InverseRatFunc_Quadratic_TieBreak_TakesStableRoot()
+    {
+        // phys = x²（COEFFS 1 0 0 0 0 1）：phys=4 ⇒ 双根 ±2，|r1|==|r2| 平手
+        // 取先算的数值稳定根 −2——用测试钉死，消歧按量程裁剪留给 S5。
+        var c = new RatFuncConversion(1, 0, 0, 0, 0, 1);
+        CompuFormula.InverseRatFunc(4, c).Should().BeApproximately(-2, 1e-9);
+    }
+
+    // ------------------------------------------------------------------
     // TAB_VERB / TAB_NOINTP：表体入模 + 写回往返
     // ------------------------------------------------------------------
 
@@ -222,4 +269,5 @@ public class CompuConversionTests
         back.Modules[0].CompuMethods[0].Conversion.Should().Be(doc.Modules[0].CompuMethods[0].Conversion);
     }
 }
+
 

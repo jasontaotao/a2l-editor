@@ -816,6 +816,7 @@ public sealed partial class Asap131Parser
         // 绝不静默丢表体、绝不静默返回 0（spec §4.8/§5.3-3）。
         CompuConversion? conversion = null;
         var sawCoeffsKeyword = false;
+        string? coeffsProblem = null;   // 残缺 COEFFS/COEFFS_LINEAR 的 §4.8 问题描述
         var body = new StringBuilder();
         var tabLike = type.Equals("TAB_VERB", StringComparison.OrdinalIgnoreCase) ||
                       type.Equals("TAB_NOINTP", StringComparison.OrdinalIgnoreCase);
@@ -853,16 +854,26 @@ public sealed partial class Asap131Parser
                 var isLinearKeyword = Current.Text.Equals("COEFFS_LINEAR", StringComparison.OrdinalIgnoreCase);
                 Consume();
                 sawCoeffsKeyword = true;
+                // F1 fix：按关键字需求数截断消费——linear 只吃 2 个，多余数字落回
+                // "未消费尾"（下一圈走 body.Append），绝不静默吞（评审 F1.2）。
+                var need = isLinearKeyword ? 2 : 6;
                 var nums = new double[6];
                 int read = 0;
-                for (int i = 0; i < 6 && Current.Kind == TokenKind.Number; i++)
+                for (int i = 0; i < need && Current.Kind == TokenKind.Number; i++)
                     if (double.TryParse(Consume().Text, NumberStyles.Float,
                             CultureInfo.InvariantCulture, out var d)) { nums[i] = d; read++; }
-                if (isLinearKeyword)
+                if (isLinearKeyword && read == 2)
                     conversion = new CoeffsLinearConversion(nums[0], nums[1]);
-                else if (read == 6)
+                else if (!isLinearKeyword && read == 6)
                     conversion = new RatFuncConversion(nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]);
-                // 残缺 COEFFS：不静默补零，conversion 留空 → UnsupportedConversion
+                else
+                {
+                    // F1 fix（§4.8 不说谎）：残缺 COEFFS 静默补零 = 伪造换算，
+                    // 报 degenerate 并降级 UnsupportedConversion（D2 同口径）。
+                    coeffsProblem = isLinearKeyword
+                        ? $"COEFFS_LINEAR conversion (expected 2 coefficients, got {read})"
+                        : $"COEFFS conversion (expected 6 coefficients, got {read})";
+                }
             }
             else { body.Append(TailText(Current)).Append(' '); Consume(); }   // S1-T10: 收口成尾巴
         }
@@ -884,7 +895,11 @@ public sealed partial class Asap131Parser
             // 换算主体缺位：TAB_INH（本轮不建语义，spec §5.3-3/§5.5-3）、RAT_FUNC 没写
             // COEFFS、残缺 COEFFS、未知类型——原样保真；有表体或显式类型就报提醒。
             conversion = new UnsupportedConversion(type, unsupportedBody ?? "");
-            if (unsupportedBody is not null || type.Length > 0)
+            if (coeffsProblem is not null)
+                _errors.Add(Error(
+                    $"COMPU_METHOD {name}: degenerate {coeffsProblem}, cannot convert — preserved verbatim",
+                    ErrorSeverity.Error));
+            else if (unsupportedBody is not null || type.Length > 0)
                 _errors.Add(Error(UnmodelledMessage(name, type, hasBody: unsupportedBody is not null),
                     ErrorSeverity.Warning));
             // RawBody 已承载表体原文，UnsupportedBody 置空避免模型内双份（writer 只贴一份）
