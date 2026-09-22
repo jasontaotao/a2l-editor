@@ -271,8 +271,8 @@ public sealed partial class Asap131Parser
                 if (ReadTaggedWord("MASTER").Length > 0)
                 {
                     master = true;
-                    maxBs = ReadTaggedMasterField("MAX_BS");
-                    minSt = ReadTaggedMasterField("MIN_ST");
+                    maxBs = ReadTaggedUint("MAX_BS");
+                    minSt = ReadTaggedUint("MIN_ST");
                 }
             }
             // INTERLEAVED（无 SLAVE/MASTER 子块）：两个旗标保持 false，值不建模。
@@ -311,13 +311,13 @@ public sealed partial class Asap131Parser
         return ParseXcpUint(spec.Name, bad.Text, bad.Line);
     }
 
-    /// <summary>MASTER 子块里的 MAX_BS/MIN_ST：tag + 值都在才有值，否则 null（§4.8 不猜）。</summary>
-    private uint? ReadTaggedMasterField(string tag)
+    /// <summary>tagged 数值项：tag + 值都在才有值，否则 null（§4.8 不猜）。T15 起通用（原 MASTER 专用）。</summary>
+    private uint? ReadTaggedUint(string tag)
     {
         if (ReadTaggedWord(tag).Length == 0) return null;
         if (Current.Kind != TokenKind.Number)
             throw new XcpPositionalMismatchException(tag, Current.Line,
-                $"missing numeric value after MASTER {tag}");
+                $"missing numeric value after {tag}");
         var t = Consume();
         return ParseXcpUint(tag, t.Text, t.Line);
     }
@@ -326,7 +326,37 @@ public sealed partial class Asap131Parser
     {
         int beginLine = Current.Line, beginCol = Current.Column;
         var missing = new List<XcpMissingField>();
-        for (int p = 1; p <= 10; p++) ReadPositional("DAQ", p);   // 真机 779-788
+
+        // 10 位置项（真机 779-788）。STATIC/DYNAMIC 与 OVERLOAD_INDICATION 语义化成 bool，
+        // 未知枚举值 → 整块降级（§4.8 不猜）；OPTIMISATION_TYPE 等四项按 brief 存枚举原文。
+        var staticToken = ReadPositional("DAQ", 1);
+        var dynamic = staticToken.Text.ToUpperInvariant() switch
+        {
+            "STATIC" => false,
+            "DYNAMIC" => true,
+            _ => throw new XcpPositionalMismatchException("STATIC_OR_DYNAMIC", staticToken.Line,
+                $"unknown STATIC_OR_DYNAMIC value '{staticToken.Text}' (A2ML: STATIC=0 DYNAMIC=1)"),
+        };
+        uint Pos(int p) { var t = ReadPositional("DAQ", p); return ParseXcpUint(XcpSchema.Field("DAQ", p).Name, t.Text, t.Line); }
+        var maxDaq = Pos(2);
+        var maxEventChannel = Pos(3);
+        var minDaq = Pos(4);
+        var optimisationType = ReadPositional("DAQ", 5).Text;
+        var addressExtension = ReadPositional("DAQ", 6).Text;
+        var identificationFieldType = ReadPositional("DAQ", 7).Text;
+        var granularityOdtEntrySizeDaq = ReadPositional("DAQ", 8).Text;
+        var maxOdtEntrySizeDaq = Pos(9);
+        var overloadToken = ReadPositional("DAQ", 10);
+        var overloadIndication = overloadToken.Text.ToUpperInvariant() switch
+        {
+            "NO_OVERLOAD_INDICATION" => false,
+            "OVERLOAD_INDICATION_PID" or "OVERLOAD_INDICATION_EVENT" => true,
+            _ => throw new XcpPositionalMismatchException("OVERLOAD_INDICATION", overloadToken.Line,
+                $"unknown OVERLOAD_INDICATION value '{overloadToken.Text}' (A2ML 186-188)"),
+        };
+
+        var lists = new List<XcpDaqList>();
+        var events = new List<XcpEventChannel>();
         while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
         {
             int bl = Current.Line;
@@ -334,8 +364,8 @@ public sealed partial class Asap131Parser
             var sub = ReadSubName();
             switch (sub)
             {
-                case "DAQ_LIST": ParseXcpDaqList(); break;
-                case "EVENT":    ParseXcpEvent(); break;
+                case "DAQ_LIST": lists.Add(ParseXcpDaqList(missing)); break;
+                case "EVENT":    events.Add(ParseXcpEvent(missing)); break;
                 default:
                     // 子块内抛错会冒泡到 DAQ 的 TryBlock → 整块降级（绝不局部猜位续读）。
                     throw new XcpPositionalMismatchException(sub, bl,
@@ -344,27 +374,134 @@ public sealed partial class Asap131Parser
         }
         ConsumeTaggedTail("DAQ");   // STIM / TIMESTAMP_SUPPORTED（A2ML 100-179，真机未用）
         ExpectBlockEnd("DAQ");
-        return new XcpDaq(CaptureObjectRaw(beginLine, beginCol), missing);
+        return new XcpDaq(dynamic, maxDaq, maxEventChannel, minDaq,
+            optimisationType, addressExtension, identificationFieldType, granularityOdtEntrySizeDaq,
+            maxOdtEntrySizeDaq, overloadIndication, lists, events, missing,
+            CaptureObjectRaw(beginLine, beginCol));
     }
 
-    private XcpDaqList ParseXcpDaqList()
+    private XcpDaqList ParseXcpDaqList(List<XcpMissingField> missing)
     {
         int beginLine = Current.Line, beginCol = Current.Column;
-        var missing = new List<XcpMissingField>();
-        ReadPositional("DAQ_LIST", 1);      // 真机 790
-        ConsumeTaggedTail("DAQ_LIST");      // DAQ_LIST_TYPE/MAX_ODT/MAX_ODT_ENTRIES/FIRST_PID/EVENT_FIXED（真机 791-795）
+        var numberToken = ReadPositional("DAQ_LIST", 1);   // 真机 790
+        var number = ParseXcpUint("DAQ_LIST_NUMBER", numberToken.Text, numberToken.Line);
+
+        // tagged 项（真机 791-795，A2ML 181-215）：tag+值都在才有值；已知 tag 缺席按
+        // T14 absent 模式留 Missing（§4.8 有迹可循），值形态/枚举值不符 → 整块降级。
+        var direction = ReadDaqListType();
+        var maxOdt = ReadTaggedUint("MAX_ODT");
+        var maxOdtEntries = ReadTaggedUint("MAX_ODT_ENTRIES");   // uchar（brief 点名，抄错会静默错读）
+        var firstPid = ReadTaggedUint("FIRST_PID");              // uchar
+        var eventFixed = ReadTaggedUint("EVENT_FIXED");          // uint
+
+        void Absent(string tag, bool isAbsent)
+        {
+            if (isAbsent)
+                missing.Add(new XcpMissingField(tag, Current.Line,
+                    $"absent (no {tag} tagged item in DAQ_LIST)"));
+        }
+        Absent("DAQ_LIST_TYPE", direction is null);
+        Absent("MAX_ODT", maxOdt is null);
+        Absent("MAX_ODT_ENTRIES", maxOdtEntries is null);
+        Absent("FIRST_PID", firstPid is null);
+        Absent("EVENT_FIXED", eventFixed is null);
+
+        ConsumeTaggedTail("DAQ_LIST");      // PREDEFINED 等（Block 形态进尾部 → 结构异常降级）
         ExpectBlockEnd("DAQ_LIST");
-        return new XcpDaqList(CaptureObjectRaw(beginLine, beginCol), missing);
+        return new XcpDaqList(number, direction ?? "", maxOdt, maxOdtEntries, firstPid, eventFixed,
+            CaptureObjectRaw(beginLine, beginCol));
     }
 
-    private XcpEvent ParseXcpEvent()
+    /// <summary>DAQ_LIST_TYPE 枚举值：必须落在本文件 A2ML 181-186 码表内，未知 → 整块降级。</summary>
+    private string? ReadDaqListType()
+    {
+        if (ReadTaggedWord("DAQ_LIST_TYPE").Length == 0) return null;
+        var v = ReadOptionalEnum()
+            ?? throw new XcpPositionalMismatchException("DAQ_LIST_TYPE", Current.Line,
+                "missing value after DAQ_LIST_TYPE");
+        if (!XcpSchema.EnumOf("DAQ_LIST", "DAQ_LIST_TYPE")
+                .Any(e => e.Name.Equals(v, StringComparison.OrdinalIgnoreCase)))
+            throw new XcpPositionalMismatchException("DAQ_LIST_TYPE", Current.Line,
+                $"unknown DAQ_LIST_TYPE value '{v}' (A2ML 181-186: DAQ/STIM/DAQ_STIM)");
+        return v;
+    }
+
+    private XcpEventChannel ParseXcpEvent(List<XcpMissingField> missing)
     {
         int beginLine = Current.Line, beginCol = Current.Column;
-        var missing = new List<XcpMissingField>();
-        for (int p = 1; p <= 8; p++) ReadPositional("EVENT", p);   // 真机 798-805，全位置
+        var name = ReadPositional("EVENT", 1).Text;          // "Event0"（真机 798，lexer 已去引号）
+        var shortName = ReadPositional("EVENT", 2).Text;     // 真机 799
+        var numberToken = ReadPositional("EVENT", 3);
+        var number = ParseXcpUint("EVENT_CHANNEL_NUMBER", numberToken.Text, numberToken.Line);
+
+        // EVENT_CHANNEL_TYPE（真机 801）：必须是本文件 A2ML 枚举内的名字，未知 → 降级。
+        var typeToken = ReadPositional("EVENT", 4);
+        if (!XcpSchema.EnumOf("EVENT", "EVENT_CHANNEL_TYPE")
+                .Any(e => e.Name.Equals(typeToken.Text, StringComparison.OrdinalIgnoreCase)))
+            throw new XcpPositionalMismatchException("EVENT_CHANNEL_TYPE", typeToken.Line,
+                $"unknown EVENT_CHANNEL_TYPE value '{typeToken.Text}' (A2ML: DAQ/STIM/DAQ_STIM)");
+
+        var maxDaqListToken = ReadPositional("EVENT", 5);
+        var maxDaqList = ParseXcpUint("MAX_DAQ_LIST", maxDaqListToken.Text, maxDaqListToken.Line);
+        var timeCycleToken = ReadPositional("EVENT", 6);
+        var timeCycle = ParseXcpUint("TIME_CYCLE", timeCycleToken.Text, timeCycleToken.Line);
+        var timeUnitToken = ReadPositional("EVENT", 7);
+        var timeUnitCode = ParseXcpUint("TIME_UNIT", timeUnitToken.Text, timeUnitToken.Line);
+        var priorityToken = ReadPositional("EVENT", 8);
+        var priority = ParseXcpUint("PRIORITY", priorityToken.Text, priorityToken.Line);
+
+        // TIME_UNIT 换算（§4.4 binding）：枚举表 = XcpSchema.EnumOf("EVENT","TIME_UNIT")，
+        // 即本文件 A2ML 的 UNIT_1NS=0..UNIT_1S=9——XCP 线上表编号与此差 3 档，S2 线上
+        // 比对不能直接比字节值，出处钉死在 TimeUnitBasis。未知编号 / 小于 1µs（整数
+        // 微秒表达不了）/ 乘积溢出 uint → Missing + 提醒，绝不猜。
+        uint periodMicroseconds = 0;
+        var unitEntry = XcpSchema.EnumOf("EVENT", "TIME_UNIT").FirstOrDefault(e =>
+            e.Value == timeUnitCode.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        string timeUnitBasis;
+        if (unitEntry.Name == null)
+        {
+            timeUnitBasis = "unknown TIME_UNIT code (not in this file's A2ML enum)";
+            missing.Add(new XcpMissingField("TIME_UNIT", timeUnitToken.Line,
+                $"unknown TIME_UNIT code {timeUnitCode} — not in this file's A2ML enum " +
+                "(UNIT_1NS=0..UNIT_1S=9); period not computed"));
+        }
+        else
+        {
+            timeUnitBasis = $"A2ML {unitEntry.Name}={timeUnitCode} (this file's enum, not the XCP wire table)";
+            if (timeUnitCode < 3)
+            {
+                // ns 档（UNIT_1NS/10NS/100NS）落在整数微秒以下——宁缺不猜
+                missing.Add(new XcpMissingField("TIME_UNIT", timeUnitToken.Line,
+                    $"TIME_UNIT {unitEntry.Name}={timeUnitCode} is below 1µs — period is not an " +
+                    "integer number of microseconds; period not computed"));
+            }
+            else
+            {
+                var total = (ulong)timeCycle * TimeUnitMicrosecondsFactor(timeUnitCode);
+                if (total > uint.MaxValue)
+                {
+                    missing.Add(new XcpMissingField("TIME_CYCLE", timeCycleToken.Line,
+                        $"TIME_CYCLE × TIME_UNIT = {total}µs overflows uint — period not computed"));
+                }
+                else
+                {
+                    periodMicroseconds = (uint)total;
+                }
+            }
+        }
+
         ExpectBlockEnd("EVENT");
-        return new XcpEvent(CaptureObjectRaw(beginLine, beginCol), missing);
+        return new XcpEventChannel(name, shortName, number, typeToken.Text, maxDaqList,
+            timeCycle, timeUnitCode, priority, periodMicroseconds, timeUnitBasis);
     }
+
+    /// <summary>A2ML EVENT.TIME_UNIT 编号 → 周期系数（µs）：UNIT_1US=3 → 1 … UNIT_1S=9 → 10^6。</summary>
+    private static uint TimeUnitMicrosecondsFactor(uint code) => code switch
+    {
+        3 => 1, 4 => 10, 5 => 100, 6 => 1_000, 7 => 10_000, 8 => 100_000, 9 => 1_000_000,
+        _ => throw new ArgumentOutOfRangeException(nameof(code), code,
+            "TIME_UNIT code below UNIT_1US cannot be expressed in whole microseconds"),
+    };
 
     private XcpPag ParseXcpPag()
     {

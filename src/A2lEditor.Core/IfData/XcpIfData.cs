@@ -48,14 +48,35 @@ public sealed record XcpProtocolLayer(
     int ByteOrderLine,
     IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
-/// <summary>DAQ（a2l 778-807）。Task 15 填 10 位置项 + DAQ_LIST/EVENT 子块。</summary>
-public sealed record XcpDaq(string SourceText, IReadOnlyList<XcpMissingField> Missing);
+/// <summary>
+/// DAQ（a2l 778-807）。10 位置项 + DAQ_LIST/EVENT 子块（spec §4.4）。
+/// OPTIMISATION_TYPE 等四项按 brief 存 A2ML 枚举原文；Missing 是 DAQ 级聚合
+///（子块降级也记到这里，DAQ_LIST/EVENT 自身不带 Missing——brief 钉死）。
+/// </summary>
+public sealed record XcpDaq(
+    bool Dynamic, uint? MaxDaq, uint? MaxEventChannel, uint? MinDaq,
+    string OptimisationType, string AddressExtension, string IdentificationFieldType,
+    string GranularityOdtEntrySizeDaq, uint? MaxOdtEntrySizeDaq, bool OverloadIndication,
+    IReadOnlyList<XcpDaqList> Lists, IReadOnlyList<XcpEventChannel> Events,
+    IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
-/// <summary>DAQ 内嵌 DAQ_LIST（a2l 789-796）。Task 15 填。</summary>
-public sealed record XcpDaqList(string SourceText, IReadOnlyList<XcpMissingField> Missing);
+/// <summary>DAQ 内嵌 DAQ_LIST（a2l 789-796）：首项位置（DAQ_LIST_NUMBER）、其余 tagged。</summary>
+public sealed record XcpDaqList(uint Number, string Direction, uint? MaxOdt, uint? MaxOdtEntries,
+    uint? FirstPid, uint? EventFixed, string SourceText);
 
-/// <summary>DAQ 内嵌 EVENT（a2l 797-806）。Task 15 填 8 个全位置项。</summary>
-public sealed record XcpEvent(string SourceText, IReadOnlyList<XcpMissingField> Missing);
+/// <summary>
+/// DAQ 内嵌 EVENT（a2l 797-806）：8 个全位置项。
+/// PeriodMicroseconds 按"本文件 A2ML 的 EVENT.TIME_UNIT 枚举"换算（UNIT_1MS=6）——
+/// XCP 线上表的 TIME_UNIT 编号与 A2ML 差 3 档，Task 21 的适配性判定只准读
+/// PeriodMicroseconds，绝不去拿 TimeUnitCode 自己换算（出处钉在 TimeUnitBasis）。
+/// </summary>
+public sealed record XcpEventChannel(string Name, string ShortName, uint Number, string Direction,
+    uint? MaxDaqList, uint TimeCycle, uint TimeUnitCode, uint Priority,
+    uint PeriodMicroseconds, string TimeUnitBasis)
+{
+    /// <summary>本机无 TIMESTAMP_SUPPORTED（A2ML 100-179 真机未用）；Task 15 只到声明层。</summary>
+    public bool HasTimestamp => false;
+}
 
 /// <summary>PAG（a2l 808-810）。Task 16 填。</summary>
 public sealed record XcpPag(string SourceText, IReadOnlyList<XcpMissingField> Missing);

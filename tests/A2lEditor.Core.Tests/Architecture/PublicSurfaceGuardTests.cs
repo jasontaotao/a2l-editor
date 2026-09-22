@@ -77,7 +77,7 @@ public class PublicSurfaceGuardTests
         "A2lEditor.Core.IfData.XcpTaggedKind", "A2lEditor.Core.IfData.XcpFieldSpec",
         "A2lEditor.Core.IfData.XcpTaggedSpec", "A2lEditor.Core.IfData.XcpSchema",
         "A2lEditor.Core.IfData.XcpProtocolLayer", "A2lEditor.Core.IfData.XcpDaq",
-        "A2lEditor.Core.IfData.XcpDaqList", "A2lEditor.Core.IfData.XcpEvent",
+        "A2lEditor.Core.IfData.XcpDaqList", "A2lEditor.Core.IfData.XcpEventChannel",
         "A2lEditor.Core.IfData.XcpPag", "A2lEditor.Core.IfData.XcpPgm",
         "A2lEditor.Core.IfData.XcpSector", "A2lEditor.Core.IfData.XcpOnCan",
         "A2lEditor.Core.IfData.XcpSegment", "A2lEditor.Core.IfData.XcpAddressMapping",
@@ -107,6 +107,7 @@ public class PublicSurfaceGuardTests
         // 任何增减都必须同步改名单 + 本常量 + spec §3，缺一即红。
         // 51 → 53（S1-T12）：SaveGuard + IA2lEmitter（brief Step 4 点名的公开类型）。
         // 71 → 75（S1-T14）：XcpByteOrder/XcpAddressGranularity（PROTOCOL_LAYER 字段值）+ CrossCheckKind/ValidationNote（§4.7 跨块检查）。
+        // S1-T15：XcpEvent → XcpEventChannel（brief 定名；N 不变，仍是 75）。
         typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(75);
     }
 }
