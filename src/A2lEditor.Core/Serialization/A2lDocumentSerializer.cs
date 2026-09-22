@@ -219,13 +219,58 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("ConversionType", v.ConversionType),
         new XElement("Format", v.Format),
         new XElement("Unit", v.Unit),
-        new XElement("CoeffA", v.CoeffA),
-        new XElement("CoeffB", v.CoeffB),
-        new XElement("CoeffC", v.CoeffC),
-        new XElement("CoeffD", v.CoeffD),
-        new XElement("CoeffE", v.CoeffE),
-        new XElement("CoeffF", v.CoeffF),
+        BuildConversion(v.Conversion),
+        v.UnsupportedBody is { Length: > 0 } ? new XElement("UnsupportedBody", v.UnsupportedBody) : null,
         BuildLineRange(v.SourceLines));
+
+    // S1-T20: Conversion 多态随 XML 往返（kind 判别符与 JSON 快照契约同一套名字）。
+    private static XElement BuildConversion(CompuConversion conversion) => conversion switch
+    {
+        IdenticalConversion => new XElement("Conversion", new XAttribute("Kind", "identical")),
+        RatFuncConversion r => new XElement("Conversion", new XAttribute("Kind", "rat-func"),
+            new XElement("A", r.A), new XElement("B", r.B), new XElement("C", r.C),
+            new XElement("D", r.D), new XElement("E", r.E), new XElement("F", r.F)),
+        CoeffsLinearConversion l => new XElement("Conversion", new XAttribute("Kind", "coeffs-linear"),
+            new XElement("A", l.A), new XElement("B", l.B)),
+        FormConversion f => new XElement("Conversion", new XAttribute("Kind", "form"),
+            new XElement("Formula", f.Formula)),
+        TabVerbConversion t => new XElement("Conversion", new XAttribute("Kind", "tab-verb"),
+            new XElement("NoInterpolation", t.NoInterpolation),
+            new XElement("InterpolateBetween", t.InterpolateBetween),
+            new XElement("Points", t.Points.Select(p =>
+                new XElement("Point", new XAttribute("Raw", p.RawValue), new XAttribute("Text", p.Text))))),
+        UnsupportedConversion u => new XElement("Conversion", new XAttribute("Kind", "unsupported"),
+            new XElement("Keyword", u.Keyword),
+            u.RawBody.Length > 0 ? new XElement("RawBody", u.RawBody) : null),
+        _ => throw new InvalidOperationException($"unknown CompuConversion kind: {conversion.GetType().Name}"),
+    };
+
+    private static CompuConversion ParseConversion(XElement? e)
+    {
+        if (e is null)
+            throw new InvalidOperationException("CompuMethod is missing its Conversion element");
+        var kind = (string?)e.Attribute("Kind") ?? "";
+        return kind switch
+        {
+            "identical" => new IdenticalConversion(),
+            "rat-func" => new RatFuncConversion(
+                Num(e, "A"), Num(e, "B"), Num(e, "C"), Num(e, "D"), Num(e, "E"), Num(e, "F")),
+            "coeffs-linear" => new CoeffsLinearConversion(Num(e, "A"), Num(e, "B")),
+            "form" => new FormConversion(e.Element("Formula")?.Value ?? ""),
+            "tab-verb" => new TabVerbConversion(
+                bool.Parse(e.Element("NoInterpolation")?.Value ?? "false"),
+                e.Element("Points")?.Elements("Point").Select(p => new CompuAxisPoint(
+                    double.Parse((string)p.Attribute("Raw")!, CultureInfo.InvariantCulture),
+                    (string)p.Attribute("Text")!)).ToList() ?? new List<CompuAxisPoint>(),
+                bool.Parse(e.Element("InterpolateBetween")?.Value ?? "false")),
+            "unsupported" => new UnsupportedConversion(
+                e.Element("Keyword")?.Value ?? "", e.Element("RawBody")?.Value ?? ""),
+            _ => throw new InvalidOperationException($"unknown Conversion kind '{kind}'"),
+        };
+
+        static double Num(XElement parent, string name) =>
+            double.Parse(parent.Element(name)?.Value ?? "0", CultureInfo.InvariantCulture);
+    }
 
     private static XElement BuildRecordLayout(A2lRecordLayout v) => new("RecordLayout",
         new XElement("Name", v.Name),
@@ -469,13 +514,9 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         e.Element("ConversionType")?.Value ?? "",
         e.Element("Format")?.Value ?? "",
         e.Element("Unit")?.Value ?? "",
-        double.Parse(e.Element("CoeffA")?.Value ?? "0", CultureInfo.InvariantCulture),
-        double.Parse(e.Element("CoeffB")?.Value ?? "0", CultureInfo.InvariantCulture),
-        double.Parse(e.Element("CoeffC")?.Value ?? "0", CultureInfo.InvariantCulture),
-        double.Parse(e.Element("CoeffD")?.Value ?? "0", CultureInfo.InvariantCulture),
-        double.Parse(e.Element("CoeffE")?.Value ?? "0", CultureInfo.InvariantCulture),
-        double.Parse(e.Element("CoeffF")?.Value ?? "0", CultureInfo.InvariantCulture),
-        ParseLineRange(e.Element("SourceLines")));
+        ParseConversion(e.Element("Conversion")),
+        ParseLineRange(e.Element("SourceLines")),
+        e.Element("UnsupportedBody")?.Value);
 
     private static A2lRecordLayout ParseRecordLayout(XElement e)
     {

@@ -95,7 +95,8 @@ public sealed class A2lSkeletonService : IA2lSkeletonService
             .Where(n => !string.IsNullOrEmpty(n))
             .Select(name => new A2lCompuMethod(
                 name, $"{name}", "LINEAR", "%.2", "",
-                1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+                // S1-T20: 存根保持旧 COEFFS 1 0 0 0 0 0 输出口径（RatFunc 序）
+                new RatFuncConversion(1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
                 new LineRange(0, 0)))
             .ToList();
 
@@ -203,3 +204,4 @@ public sealed class A2lSkeletonService : IA2lSkeletonService
         return layouts;
     }
 }
+

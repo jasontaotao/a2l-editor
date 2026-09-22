@@ -418,33 +418,59 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         WriteEscapedString(sw, c.Unit);
         sw.WriteLine();
 
-        // S1-T10 fix1: COEFFS 建模族（RAT_FUNC 等不在未建模名单的类型）即使带了未建模
-        // 表体尾巴，也要先写 COEFFS 行、再贴 UnsupportedBody——两条信息互不挤掉，语义
-        // 往返零丢失。fix2: TAB_INH 在未建模名单内，空表体不许伪造 COEFFS 0 1 0 0 0 1。
-        // UnsupportedBody 是"可复现的近似原文"（重新加引号还原），逐字节原文由 Task 11
-        // 的对象级 SourceText 负责，两者别混。
-        var coeffsModeled = !string.IsNullOrEmpty(c.ConversionType) &&
-                            c.ConversionType != "IDENTICAL" &&
-                            c.ConversionType != "TAB_NOINTP" &&
-                            c.ConversionType != "TAB_VERB" &&
-                            c.ConversionType != "TAB_INH";
-        if (coeffsModeled)
+        // S1-T20: 换算主体按 Conversion 多态生成；UnsupportedBody 只承载"建模换算之外
+        // 的尾巴"（如 RAT_FUNC 后的 EXTENDED_LIMITS），二者互不挤掉——T10 fix1 口径。
+        // TAB_INH / 畸形 COEFFS / 未知类型落 UnsupportedConversion，原样贴回 RawBody，
+        // 不伪造 COEFFS（T10 fix2 口径）。
+        switch (c.Conversion)
         {
-            sw.Write(" COEFFS ");
-            sw.Write(c.CoeffA.ToString(CultureInfo.InvariantCulture));
-            sw.Write(' '); sw.Write(c.CoeffB.ToString(CultureInfo.InvariantCulture));
-            sw.Write(' '); sw.Write(c.CoeffC.ToString(CultureInfo.InvariantCulture));
-            sw.Write(' '); sw.Write(c.CoeffD.ToString(CultureInfo.InvariantCulture));
-            sw.Write(' '); sw.Write(c.CoeffE.ToString(CultureInfo.InvariantCulture));
-            sw.Write(' '); sw.Write(c.CoeffF.ToString(CultureInfo.InvariantCulture));
-            sw.WriteLine();
+            case RatFuncConversion r:
+                sw.Write(" COEFFS ");
+                WriteNumber(sw, r.A); sw.Write(' ');
+                WriteNumber(sw, r.B); sw.Write(' ');
+                WriteNumber(sw, r.C); sw.Write(' ');
+                WriteNumber(sw, r.D); sw.Write(' ');
+                WriteNumber(sw, r.E); sw.Write(' ');
+                WriteNumber(sw, r.F);
+                sw.WriteLine();
+                break;
+            case CoeffsLinearConversion l:
+                sw.Write(" COEFFS_LINEAR ");
+                WriteNumber(sw, l.A); sw.Write(' ');
+                WriteNumber(sw, l.B);
+                sw.WriteLine();
+                break;
+            case FormConversion f:
+                sw.Write(" FORM ");
+                WriteEscapedString(sw, f.Formula);
+                sw.WriteLine();
+                break;
+            case TabVerbConversion { Points.Count: > 0 } t:
+                // 裸计数写法：n v1 "t1" v2 "t2" …
+                sw.Write(t.Points.Count);
+                foreach (var p in t.Points)
+                {
+                    sw.Write(' ');
+                    sw.Write(p.RawValue.ToString(CultureInfo.InvariantCulture));
+                    sw.Write(' ');
+                    WriteEscapedString(sw, p.Text);
+                }
+                sw.WriteLine();
+                break;
+            case UnsupportedConversion { RawBody.Length: > 0 } u:
+                sw.WriteLine(u.RawBody);
+                break;
         }
-        if (c.UnsupportedBody is { Length: > 0 })
+        // UnsupportedConversion 的 RawBody 已在上面贴过，不再重复写 UnsupportedBody。
+        if (c.Conversion is not UnsupportedConversion && c.UnsupportedBody is { Length: > 0 })
         {
             sw.WriteLine(c.UnsupportedBody);
         }
         sw.WriteLine("/end COMPU_METHOD");
     }
+
+    private static void WriteNumber(TextWriter sw, double value) =>
+        sw.Write(value.ToString(CultureInfo.InvariantCulture));
 
     private static void WriteRecordLayout(TextWriter sw, A2lRecordLayout r)
     {
@@ -625,3 +651,4 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         sw.WriteLine("/end VERSION");
     }
 }
+

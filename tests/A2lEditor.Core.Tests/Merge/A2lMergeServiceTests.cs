@@ -99,9 +99,9 @@ public class A2lMergeServiceTests
     public void Merge_ModifiedCompuMethod_AppliesChange()
     {
         var leftCm = new A2lCompuMethod("CM1", "desc", "LINEAR", "%.1", "V",
-            1.0, 0.0, 0.0, 0.0, 0.0, 0.0, new LineRange(0, 0));
+            new RatFuncConversion(1.0, 0.0, 0.0, 0.0, 0.0, 0.0), new LineRange(0, 0));
         var rightCm = new A2lCompuMethod("CM1", "desc", "LINEAR", "%.2", "mV",
-            1.5, 0.0, 0.0, 0.0, 0.0, 0.0, new LineRange(0, 0));
+            new RatFuncConversion(1.5, 0.0, 0.0, 0.0, 0.0, 0.0), new LineRange(0, 0));
 
         var baseline = DiffFixtures.DocWith(compuMethods: new[] { leftCm });
         var modified = DiffFixtures.DocWith(compuMethods: new[] { rightCm });
@@ -112,7 +112,7 @@ public class A2lMergeServiceTests
         var merged = result.MergedDocument!.Modules[0].CompuMethods[0];
         merged.Format.Should().Be("%.2");
         merged.Unit.Should().Be("mV");
-        merged.CoeffA.Should().Be(1.5);
+        merged.Conversion.Should().Be(new RatFuncConversion(1.5, 0.0, 0.0, 0.0, 0.0, 0.0), "S1-T20：换算代数随块级合并整体采纳");
     }
 
     // ========================================================

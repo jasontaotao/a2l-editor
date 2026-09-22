@@ -120,7 +120,7 @@ public class A2lValidatorTests
             Array.Empty<A2lCharacteristic>(),
             Array.Empty<A2lAxisPts>(),
             new[] {
-                new A2lCompuMethod("EXISTING_CM", "", "IDENTICAL", "", "", 0, 1, 0, 0, 0, 0, new LineRange(1, 1))
+                new A2lCompuMethod("EXISTING_CM", "", "IDENTICAL", "", "", new IdenticalConversion(), new LineRange(1, 1))
             },
             Array.Empty<A2lRecordLayout>(),
             Array.Empty<A2lGroup>(),

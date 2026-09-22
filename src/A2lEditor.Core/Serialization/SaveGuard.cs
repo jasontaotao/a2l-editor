@@ -82,7 +82,7 @@ public static class SaveGuard
             $"/{d.Modules.Sum(m => m.MemorySegmentList.Count)}",
         "COMPU_METHOD Name/ConversionType/FORMAT/COEFFS = " +
             string.Join(";", d.Modules.SelectMany(m => m.CompuMethods)
-                .Select(c => $"{c.Name}:{c.ConversionType}:{c.Format}:{Fmt(c.CoeffB)}")
+                .Select(c => $"{c.Name}:{c.ConversionType}:{c.Format}:{c.Conversion}")
                 .OrderBy(x => x, StringComparer.Ordinal)),
         "MEASUREMENT Name/DataType/ECU_ADDRESS/limits/FORMAT/EXTENDED_LIMITS = " +
             string.Join(";", d.Modules.SelectMany(m => m.Measurements)

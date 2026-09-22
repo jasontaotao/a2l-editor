@@ -464,12 +464,9 @@ public sealed class A2lDiffService : IA2lDiffService
         AddIfChanged(c, "ConversionType", left.ConversionType, right.ConversionType);
         AddIfChanged(c, "Format", left.Format, right.Format);
         AddIfChanged(c, "Unit", left.Unit, right.Unit);
-        AddIfChangedDouble(c, "CoeffA", left.CoeffA, right.CoeffA);
-        AddIfChangedDouble(c, "CoeffB", left.CoeffB, right.CoeffB);
-        AddIfChangedDouble(c, "CoeffC", left.CoeffC, right.CoeffC);
-        AddIfChangedDouble(c, "CoeffD", left.CoeffD, right.CoeffD);
-        AddIfChangedDouble(c, "CoeffE", left.CoeffE, right.CoeffE);
-        AddIfChangedDouble(c, "CoeffF", left.CoeffF, right.CoeffF);
+        // S1-T20: CoeffA..F 六条槽位对比换成 Conversion 多态对比（record 结构相等，
+        // TabVerbConversion 已覆写逐点相等）；字段名同步更新为 "Conversion"。
+        AddIfChanged(c, "Conversion", left.Conversion.ToString(), right.Conversion.ToString());
         return c;
     }
 
@@ -665,3 +662,4 @@ public sealed class A2lDiffService : IA2lDiffService
                 right.ToString("G", CultureInfo.InvariantCulture)));
     }
 }
+

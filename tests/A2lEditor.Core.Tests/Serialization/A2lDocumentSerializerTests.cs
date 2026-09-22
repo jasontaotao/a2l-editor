@@ -85,7 +85,7 @@ public class A2lDocumentSerializerTests
         m.Characteristics[0].Name.Should().Be("Gain");
         m.CompuMethods.Should().HaveCount(1);
         m.CompuMethods[0].Name.Should().Be("CM_Linear");
-        m.CompuMethods[0].CoeffA.Should().Be(1.0);
+        m.CompuMethods[0].Conversion.Should().Be(new RatFuncConversion(1.0, 0.0, 0.0, 0.0, 0.0, 0.0), "S1-T20：JSON 多态往返保 kind 与字段");
         m.RecordLayouts.Should().HaveCount(1);
         m.RecordLayouts[0].Name.Should().Be("Scalar_UBYTE");
         m.RecordLayouts[0].Entries.Should().HaveCount(1);
@@ -204,3 +204,4 @@ public class A2lDocumentSerializerTests
         mc!.AlignmentOffset.Should().BeNull();
     }
 }
+

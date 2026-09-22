@@ -381,7 +381,7 @@ public class A2lDocumentWriterTests
     public void Write_CompuMethodWithCoeffs_IncludesCoeffsLine()
     {
         var cm = new A2lCompuMethod(
-            "CM1", "long id", "RAT_FUNC", "%3.2", "V", 1.0, 2.0, 0.0, 0.0, 0.0, 0.0,
+            "CM1", "long id", "RAT_FUNC", "%3.2", "V", new RatFuncConversion(1.0, 2.0, 0.0, 0.0, 0.0, 0.0),
             new LineRange(0, 0));
         var doc = new A2lDocument(
             A2lVersion.V1_31, "P", "", "", null,
@@ -404,7 +404,7 @@ public class A2lDocumentWriterTests
     public void Write_CompuMethodIdentical_OmitsCoeffsLine()
     {
         var cm = new A2lCompuMethod(
-            "CM_Identical", "long id", "IDENTICAL", "", "", 0, 0, 0, 0, 0, 0,
+            "CM_Identical", "long id", "IDENTICAL", "", "", new IdenticalConversion(),
             new LineRange(0, 0));
         var doc = new A2lDocument(
             A2lVersion.V1_31, "P", "", "", null,
@@ -733,3 +733,4 @@ public class A2lDocumentWriterTests
         }
     }
 }
+

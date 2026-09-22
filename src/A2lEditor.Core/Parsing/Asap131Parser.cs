@@ -800,7 +800,7 @@ public sealed partial class Asap131Parser
                    !Current.Text.Equals("/begin", StringComparison.OrdinalIgnoreCase)
             ? Consume().Text : "<error>";
         string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
-        // 换算类型是关键字（RAT_FUNC/IDENTICAL/TAB_VERB/TAB_INH/TAB_NOINTP）：
+        // 换算类型是关键字（RAT_FUNC/IDENTICAL/TAB_VERB/TAB_INH/TAB_NOINTP/FORM）：
         // Keyword 与 Identifier 都得接受，否则整块头部错位且零警告。
         // 防御：畸形头部绝不能吃掉 /begin 或 /end，否则会吞掉外层块边界且零警告。
         var type = Current.Kind is TokenKind.Keyword or TokenKind.Identifier &&
@@ -810,39 +810,141 @@ public sealed partial class Asap131Parser
         var fmt = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
         var unit = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
 
-        var coeffs = new double[6];
+        // S1-T20: 表体按类型建模成 CompuConversion（RAT_FUNC/IDENTICAL/FORM/TAB_VERB），
+        // 剩余尾巴仍走 UnsupportedBody（如 EXTENDED_LIMITS）；未建模语义的类型
+        // （TAB_INH、缺/残 COEFFS、未知类型）落 UnsupportedConversion + 提醒，
+        // 绝不静默丢表体、绝不静默返回 0（spec §4.8/§5.3-3）。
+        CompuConversion? conversion = null;
+        var sawCoeffsKeyword = false;
         var body = new StringBuilder();
-        // S1-T10 ledger 防御：/end 大小写不敏感（与 type 槽同一套比较），大小写变形不再漏出循环。
+        var tabLike = type.Equals("TAB_VERB", StringComparison.OrdinalIgnoreCase) ||
+                      type.Equals("TAB_NOINTP", StringComparison.OrdinalIgnoreCase);
+
         while (!(Current.Kind == TokenKind.Keyword &&
                  Current.Text.Equals("/end", StringComparison.OrdinalIgnoreCase)) &&
                Current.Kind != TokenKind.Eof)
         {
-            if (TryConsumeKeyword("COEFFS") || TryConsumeKeyword("COEFFS_LINEAR"))
+            // TAB_VERB/TAB_NOINTP 表体两种书写形态：`COEFFS n` 前缀计数 与 裸
+            // `n v1 t1 v2 t2…`。先试结构化读，失败就回退原文尾巴（不吞 token）。
+            if (tabLike && conversion is null &&
+                (Current.Kind == TokenKind.Number ||
+                 (Current.Kind is TokenKind.Keyword or TokenKind.Identifier &&
+                  Current.Text.Equals("COEFFS", StringComparison.OrdinalIgnoreCase))))
             {
-                int count = 6;   // COEFFS_LINEAR 的循环会在第 2 个 Number 后自然停止
-                for (int i = 0; i < count && Current.Kind == TokenKind.Number; i++)
-                    if (double.TryParse(Consume().Text, NumberStyles.Float,
-                            CultureInfo.InvariantCulture, out var d)) coeffs[i] = d;
+                int save = _pos;
+                var table = TryParseTabVerb(type);
+                if (table is not null) { conversion = table; continue; }
+                _pos = save;
             }
-            else { body.Append(TailText(Current)).Append(' '); Consume(); }   // S1-T10: 收口成 UnsupportedBody
+            // FORM "<formula>"——公式串入模（求值器在 Layout/FormExpression）。
+            if (conversion is null &&
+                Current.Kind is TokenKind.Keyword or TokenKind.Identifier &&
+                Current.Text.Equals("FORM", StringComparison.OrdinalIgnoreCase) &&
+                Peek(1).Kind == TokenKind.StringLiteral)
+            {
+                Consume();
+                conversion = new FormConversion(Consume().Text);
+                continue;
+            }
+            if (Current.Kind is TokenKind.Keyword or TokenKind.Identifier &&
+                (Current.Text.Equals("COEFFS", StringComparison.OrdinalIgnoreCase) ||
+                 Current.Text.Equals("COEFFS_LINEAR", StringComparison.OrdinalIgnoreCase)))
+            {
+                var isLinearKeyword = Current.Text.Equals("COEFFS_LINEAR", StringComparison.OrdinalIgnoreCase);
+                Consume();
+                sawCoeffsKeyword = true;
+                var nums = new double[6];
+                int read = 0;
+                for (int i = 0; i < 6 && Current.Kind == TokenKind.Number; i++)
+                    if (double.TryParse(Consume().Text, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out var d)) { nums[i] = d; read++; }
+                if (isLinearKeyword)
+                    conversion = new CoeffsLinearConversion(nums[0], nums[1]);
+                else if (read == 6)
+                    conversion = new RatFuncConversion(nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]);
+                // 残缺 COEFFS：不静默补零，conversion 留空 → UnsupportedConversion
+            }
+            else { body.Append(TailText(Current)).Append(' '); Consume(); }   // S1-T10: 收口成尾巴
         }
         if (Current.Kind == TokenKind.Eof)
             _errors.Add(Error("Unterminated COMPU_METHOD", ErrorSeverity.Error));
         TryConsumeKeyword("/end");
 
-        // S1-T10: 未建模换算表体（TAB_VERB/TAB_INH 等）原样保真 + 报警，绝不静默吃
-        //（spec §4.8/§5.3-3）。UnsupportedBody 是"可复现的近似原文"——lexer 已去引号/
-        // 反转义，写回时用同一套 escaper 重新加引号；逐字节原文由 Task 11 的对象级
-        // SourceText 负责，两者别混。
+        // S1-T10: 建模换算之外剩下的表体尾巴（TAB_VERB 已入模后的残留、RAT_FUNC 后的
+        // EXTENDED_LIMITS 等）原样保真 + 报警，绝不静默吃。
         var unsupportedBody = body.Length > 0 ? body.ToString().Trim() : null;
-        if (unsupportedBody is not null)
+
+        if (conversion is null && !sawCoeffsKeyword &&
+            type.Equals("IDENTICAL", StringComparison.OrdinalIgnoreCase) && unsupportedBody is null)
+        {
+            conversion = new IdenticalConversion();
+        }
+        else if (conversion is null)
+        {
+            // 换算主体缺位：TAB_INH（本轮不建语义，spec §5.3-3/§5.5-3）、RAT_FUNC 没写
+            // COEFFS、残缺 COEFFS、未知类型——原样保真；有表体或显式类型就报提醒。
+            conversion = new UnsupportedConversion(type, unsupportedBody ?? "");
+            if (unsupportedBody is not null || type.Length > 0)
+                _errors.Add(Error(UnmodelledMessage(name, type, hasBody: unsupportedBody is not null),
+                    ErrorSeverity.Warning));
+            // RawBody 已承载表体原文，UnsupportedBody 置空避免模型内双份（writer 只贴一份）
+            unsupportedBody = null;
+        }
+        else if (conversion is RatFuncConversion { } rf && CompuFormula.IsDegenerate(rf))
+        {
+            // §4.8 不说谎：分子/分母恒 0 不许伪装成可用换算，更不许静默返 0。
+            conversion = new UnsupportedConversion(type,
+                $"COEFFS {Num(rf.A)} {Num(rf.B)} {Num(rf.C)} {Num(rf.D)} {Num(rf.E)} {Num(rf.F)}");
+            _errors.Add(Error(
+                $"COMPU_METHOD {name}: degenerate RAT_FUNC conversion (identically-zero numerator or denominator), cannot convert — preserved verbatim",
+                ErrorSeverity.Error));
+        }
+        else if (unsupportedBody is not null)
+        {
             _errors.Add(Error(
                 $"COMPU_METHOD {name}: conversion body of type {type} not modelled, preserved verbatim",
                 ErrorSeverity.Warning));
+        }
+
         return new A2lCompuMethod(name, longId, type, fmt, unit,
-            coeffs[0], coeffs[1], coeffs[2], coeffs[3], coeffs[4], coeffs[5],
+            conversion,
             new LineRange(startLine, Current.Line), unsupportedBody);
     }
+
+    // TAB_VERB/TAB_NOINTP 表体：`COEFFS n` 前缀 或 裸 `n v1 t1 …`；失败返回 null
+    //（调用方负责回退 _pos，一个 token 都不吃）。
+    private TabVerbConversion? TryParseTabVerb(string type)
+    {
+        if (Current.Kind is TokenKind.Keyword or TokenKind.Identifier &&
+            Current.Text.Equals("COEFFS", StringComparison.OrdinalIgnoreCase))
+            Consume();
+        if (Current.Kind != TokenKind.Number ||
+            !double.TryParse(Current.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var count) ||
+            count < 0 || count != Math.Floor(count) || count > 100_000)
+            return null;
+        Consume();
+        var points = new List<CompuAxisPoint>((int)count);
+        for (int i = 0; i < (int)count; i++)
+        {
+            if (Current.Kind != TokenKind.Number ||
+                !double.TryParse(Consume().Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var raw))
+                return null;
+            if (Current.Kind != TokenKind.StringLiteral)
+                return null;
+            points.Add(new CompuAxisPoint(raw, Consume().Text));
+        }
+        return new TabVerbConversion(
+            type.Equals("TAB_NOINTP", StringComparison.OrdinalIgnoreCase),
+            points,
+            false);
+    }
+
+    private static string Num(double d) => d.ToString(CultureInfo.InvariantCulture);
+
+    private static string UnmodelledMessage(string name, string type, bool hasBody) =>
+        hasBody
+            ? $"COMPU_METHOD {name}: conversion body of type {type} not modelled, preserved verbatim"
+            : $"COMPU_METHOD {name}: conversion of type {type} not modelled this round (spec §5.3-3), preserved verbatim";
 
     private A2lRecordLayout ParseRecordLayout(int beginLine, int beginCol)
     {
@@ -1521,3 +1623,6 @@ public sealed partial class Asap131Parser
     private ParseError Error(string msg, ErrorSeverity sev) =>
         new(Current.Line, Current.Column, msg, sev);
 }
+
+
+

@@ -164,15 +164,14 @@ public class A2lDiffServiceTests
         var left = DiffFixtures.DocWith(
             compuMethods: new[] { DiffFixtures.Compu("VoltTable") });
         var right = DiffFixtures.DocWith(
-            compuMethods: new[] { new A2lCompuMethod("VoltTable", "Voltage table", "LINEAR", "%.2", "V", 2.0, 1.0, 0.0, 0.0, 0.0, 0.0, new LineRange(0, 0)) });
+            compuMethods: new[] { new A2lCompuMethod("VoltTable", "Voltage table", "LINEAR", "%.2", "V", new RatFuncConversion(2.0, 1.0, 0.0, 0.0, 0.0, 0.0), new LineRange(0, 0)) });
 
         var report = _sut.DiffDocuments(left, right);
 
         report.TotalModified.Should().Be(1);
         var diff = report.ModuleDiffs[0].CompuMethodDiffs[0];
         diff.Kind.Should().Be(DiffKind.Modified);
-        diff.FieldChanges.Should().Contain(fc => fc.FieldName == "CoeffA");
-        diff.FieldChanges.Should().Contain(fc => fc.FieldName == "CoeffB");
+        diff.FieldChanges.Should().Contain(fc => fc.FieldName == "Conversion");
     }
 
     // ========================================================
@@ -426,3 +425,4 @@ public class A2lDiffServiceTests
             fc.FieldName == "SubGroups" && fc.OldValue!.Contains("old longId"));
     }
 }
+

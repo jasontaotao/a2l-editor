@@ -62,7 +62,7 @@ internal static class DiffFixtures
         new(name, $"{name} desc", "VALUE", "RL1", ecuAddress, "0", "100", null, null, new LineRange(0, 0));
 
     public static A2lCompuMethod Compu(string name, string conversionType = "LINEAR") =>
-        new(name, $"{name} desc", conversionType, "%.2", "V", 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, new LineRange(0, 0));
+        new(name, $"{name} desc", conversionType, "%.2", "V", new RatFuncConversion(1.0, 0.0, 0.0, 0.0, 0.0, 0.0), new LineRange(0, 0));
 
     public static A2lRecordLayout Layout(string name) =>
         new(name, new[]
@@ -92,3 +92,4 @@ internal static class DiffFixtures
     public static A2lAxisPtsX AxisPtX(string name, ulong ecuAddress = 0x4000) =>
         new(name, $"{name} desc", "RL1", ecuAddress, "IQ", "CM", 20, "0", "100", new LineRange(0, 0));
 }
+

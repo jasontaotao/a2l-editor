@@ -33,7 +33,8 @@ public class CompuMethodHeaderTests
     public void Coeffs_RatFunc_ReadAllSix()
     {
         var cm = Asap131Parser.ParseText(Forms).Value!.Modules[0].CompuMethods.Single(c => c.Name == "CM_Bool");
-        new[] { cm.CoeffA, cm.CoeffB, cm.CoeffC, cm.CoeffD, cm.CoeffE, cm.CoeffF }.Should().Equal(0, 1, 0, 0, 0, 1);
+        cm.Conversion.Should().Be(new RatFuncConversion(0, 1, 0, 0, 0, 1),
+            "S1-T20：COEFFS 0 1 0 0 0 1 按 ASAP2 标准序入模为恒等 RatFuncConversion");
     }
 
     [Fact]
@@ -44,8 +45,10 @@ public class CompuMethodHeaderTests
         all.Count(c => c.ConversionType == "RAT_FUNC").Should().Be(195,
             "spec §5.4：本样本 195 个全是 RAT_FUNC + 恒等系数");
         all.Count(c => c.Format.Length == 0).Should().Be(0);
-        all.Count(c => c.CoeffB != 1.0 || c.CoeffA != 0).Should().Be(0,
-            "恒等 ⇒ Coeffs 必为 0 1 0 0 0 1；全 0 就是 Task 8 之前的病");
+        all.Count(c => c.Conversion is not RatFuncConversion).Should().Be(0,
+            "spec §5.4：本样本 195 个全是 RAT_FUNC");
+        all.Count(c => !(c.Conversion is RatFuncConversion r && r == new RatFuncConversion(0, 1, 0, 0, 0, 1))).Should().Be(0,
+            "恒等 ⇒ 换算必为 RatFuncConversion(0,1,0,0,0,1)；退化值就是 Task 8 之前的病");
     }
 
     [Fact]
@@ -74,3 +77,5 @@ public class CompuMethodHeaderTests
         all.Count(c => string.IsNullOrEmpty(c.ConversionType)).Should().Be(0);
     }
 }
+
+

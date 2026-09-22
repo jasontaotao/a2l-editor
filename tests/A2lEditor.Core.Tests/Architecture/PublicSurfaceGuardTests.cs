@@ -85,6 +85,16 @@ public class PublicSurfaceGuardTests
         "A2lEditor.Core.IfData.XcpByteOrder", "A2lEditor.Core.IfData.XcpAddressGranularity",
         // CrossChecks (2) — S1-T14：ValidationNote/CrossCheckKind 一次定义，T16–18 只加分支
         "A2lEditor.Core.ValidationNote", "A2lEditor.Core.CrossCheckKind",
+        // CompuConversion (9) — S1-T20：COMPU_METHOD 换算代数；A2lCompuMethod.Conversion
+        // 的多态成员 + 公式唯一落点 CompuFormula（消费者：解析器/Writer/Diff/JSON 快照、
+        // S3 ValueContract 解码链按 §5.6 挂在 CompuFormula 上）。
+        "A2lEditor.Core.Model.CompuConversion", "A2lEditor.Core.Model.IdenticalConversion",
+        "A2lEditor.Core.Model.RatFuncConversion", "A2lEditor.Core.Model.CoeffsLinearConversion",
+        "A2lEditor.Core.Model.FormConversion", "A2lEditor.Core.Model.TabVerbConversion",
+        "A2lEditor.Core.Model.CompuAxisPoint", "A2lEditor.Core.Model.UnsupportedConversion",
+        "A2lEditor.Core.Model.CompuFormula",
+        // Layout (2) — S1-T20：受限 FORM 求值器（§5.3-3 FORM 换算要能解码；S3 解码链消费）。
+        "A2lEditor.Core.Layout.FormExpression", "A2lEditor.Core.Layout.FormNotSupportedException",
         // Package facade (1)
         "A2lEditor.Core.Asap2PackageApi",
     };
@@ -110,6 +120,9 @@ public class PublicSurfaceGuardTests
         // 71 → 75（S1-T14）：XcpByteOrder/XcpAddressGranularity（PROTOCOL_LAYER 字段值）+ CrossCheckKind/ValidationNote（§4.7 跨块检查）。
         // S1-T15：XcpEvent → XcpEventChannel（brief 定名；N 不变，仍是 75）。
         // 75 → 76（S1-T18）：XcpAddressMap（地址翻译入口，S2/S5 的唯一查询面）。
-        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(76);
+        // 76 → 87（S1-T20）：CompuConversion 家族 9 个（多态换算代数 + CompuFormula）
+        // + Layout 2 个（FormExpression/FormNotSupportedException，受限 FORM 文法）。
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(87);
     }
 }
+
