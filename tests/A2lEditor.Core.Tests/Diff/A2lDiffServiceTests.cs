@@ -364,4 +364,65 @@ public class A2lDiffServiceTests
         measDiffs[0].Kind.Should().Be(DiffKind.Unchanged);
         measDiffs[1].Kind.Should().Be(DiffKind.Added);
     }
+
+    // ========================================================
+    // S1-T9 fix1: RefGroups-only move → 两个 GROUP 都要 Modified，
+    // 否则 diff 驱动的 merge 会把子组归属移动丢掉。
+    // ========================================================
+
+    private static A2lGroup GroupWithRefGroups(string name, params string[] refGroups) =>
+        new(name, $"{name} desc", false,
+            Array.Empty<string>(), Array.Empty<string>(), new LineRange(0, 0),
+            null, refGroups);
+
+    [Fact]
+    public void Diff_RefGroupsMovedBetweenGroups_BothGroupsModified()
+    {
+        var baseline = DiffFixtures.DocWith(groups: new[]
+        {
+            GroupWithRefGroups("G1", "S1", "S2"),
+            GroupWithRefGroups("G2", "S3"),
+        });
+        var modified = DiffFixtures.DocWith(groups: new[]
+        {
+            GroupWithRefGroups("G1", "S1"),
+            GroupWithRefGroups("G2", "S2", "S3"),
+        });
+
+        var report = _sut.DiffDocuments(baseline, modified);
+
+        var groupDiffs = report.ModuleDiffs[0].GroupDiffs;
+        groupDiffs.Should().HaveCount(2);
+        groupDiffs.Should().OnlyContain(d => d.Kind == DiffKind.Modified);
+        groupDiffs.First(d => d.BlockName == "G1").FieldChanges
+            .Should().Contain(fc => fc.FieldName == "RefGroups");
+        groupDiffs.First(d => d.BlockName == "G2").FieldChanges
+            .Should().Contain(fc => fc.FieldName == "RefGroups");
+    }
+
+    [Fact]
+    public void Diff_NamedSubGroupHeaderChanged_DetectedAtDirectLevel()
+    {
+        var baseline = DiffFixtures.DocWith(groups: new[]
+        {
+            new A2lGroup("G1", "desc", false,
+                Array.Empty<string>(), Array.Empty<string>(), new LineRange(0, 0),
+                new[] { new A2lGroup("Sub1", "old longId", false,
+                    Array.Empty<string>(), Array.Empty<string>(), new LineRange(0, 0)) }),
+        });
+        var modified = DiffFixtures.DocWith(groups: new[]
+        {
+            new A2lGroup("G1", "desc", false,
+                Array.Empty<string>(), Array.Empty<string>(), new LineRange(0, 0),
+                new[] { new A2lGroup("Sub1", "new longId", false,
+                    Array.Empty<string>(), Array.Empty<string>(), new LineRange(0, 0)) }),
+        });
+
+        var report = _sut.DiffDocuments(baseline, modified);
+
+        var groupDiff = report.ModuleDiffs[0].GroupDiffs.Single();
+        groupDiff.Kind.Should().Be(DiffKind.Modified);
+        groupDiff.FieldChanges.Should().Contain(fc =>
+            fc.FieldName == "SubGroups" && fc.OldValue!.Contains("old longId"));
+    }
 }

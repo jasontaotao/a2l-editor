@@ -506,7 +506,30 @@ public sealed class A2lDiffService : IA2lDiffService
         if (!string.Equals(leftChars, rightChars, StringComparison.Ordinal))
             c.Add(new FieldChange("RefCharacteristics", Truncate(leftChars), Truncate(rightChars)));
 
+        // S1-T9 fix1：RefGroups 的名字序列变化必须可见 —— 否则 RefGroups-only 的归属移动
+        // 在 diff 里是 Unchanged，diff 驱动的 merge 会把改动丢掉。移动会同时让两侧
+        // GROUP 各自的 RefGroups 列表变化 → 两个 GROUP 都报 Modified。
+        var leftRefGroups = FormatStringList(left.RefGroups ?? Array.Empty<string>());
+        var rightRefGroups = FormatStringList(right.RefGroups ?? Array.Empty<string>());
+        if (!string.Equals(leftRefGroups, rightRefGroups, StringComparison.Ordinal))
+            c.Add(new FieldChange("RefGroups", Truncate(leftRefGroups), Truncate(rightRefGroups)));
+
+        // 命名 SUB_GROUP：直接层比较每个子组的 Name/LongIdentifier（按顺序）。
+        // 边界：不递归子组内部的 REF_* 与更深层的嵌套 —— 子组 REF_* 已被上面的
+        // AllRef* 展平覆盖；当前语法（S1-T9 解析器）命名子组只支持一层，无更深嵌套。
+        var leftSubs = FormatSubGroups(left.SubGroups);
+        var rightSubs = FormatSubGroups(right.SubGroups);
+        if (!string.Equals(leftSubs, rightSubs, StringComparison.Ordinal))
+            c.Add(new FieldChange("SubGroups", Truncate(leftSubs), Truncate(rightSubs)));
+
         return c;
+    }
+
+    private static string FormatSubGroups(IReadOnlyList<A2lGroup>? subGroups)
+    {
+        var subs = subGroups ?? Array.Empty<A2lGroup>();
+        return subs.Count == 0 ? "" : string.Join(", ",
+            subs.Select(s => $"{s.Name} ({s.LongIdentifier})"));
     }
 
     private static List<FieldChange> CompareAxisDescr(A2lAxisDescr left, A2lAxisDescr right)

@@ -42,6 +42,7 @@ public class GroupAttributionTests
         var all = SampleFiles.LoadReal().Modules.SelectMany(m => m.Groups).ToList();
         all.SelectMany(g => g.AllRefCharacteristics).Should().Contain("DEH_TiSample_P");
         all.SelectMany(g => g.AllRefMeasurements).Should().Contain("DEH_CMdulAgiFacMem");
-        all.SelectMany(g => g.RefGroups).Should().Contain("S2_100ms");
+        // S1-T9 fix1：RefGroups 改为可空尾参（?? Array.Empty 惯用法），这里补空集兜底。
+        all.SelectMany(g => g.RefGroups ?? Array.Empty<string>()).Should().Contain("S2_100ms");
     }
 }

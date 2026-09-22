@@ -729,8 +729,9 @@ public sealed class Asap131Parser
         int startLine = Current.Line;
         if (!SubGroupBlockContainsBegin())
         {
-            // 形态①：全部是子组名，塞进父组 RefGroups；/end 交给 ParseGroup 的循环收。
-            while (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.StringLiteral)
+            // 形态①：全部是子组名（StringLiteral 在块内出现即形态②信号，见
+            // SubGroupBlockContainsBegin），塞进父组 RefGroups；/end 交给 ParseGroup 的循环收。
+            while (Current.Kind == TokenKind.Identifier)
                 refGroups.Add(Consume().Text);
             return;
         }
@@ -757,12 +758,15 @@ public sealed class Asap131Parser
         // /end 与 Identifier 块名由 ParseGroup 的循环统一收。
     }
 
-    // 从当前位置（SUB_GROUP 名之后）向前扫到本块的 /end：中途出现 /begin 即形态②。
+    // 从当前位置（SUB_GROUP 名之后）向前扫到本块的 /end：中途出现 /begin（子 REF_* 块）
+    // 或 StringLiteral（命名形态的 longId）即形态②。
+    // 边界：畸形输入缺 /end 时会一路只读预扫到 Eof —— 不消费 token，最坏 O(块长)。
     private bool SubGroupBlockContainsBegin()
     {
         for (int i = _pos; i < _tokens.Count; i++)
         {
             var tok = _tokens[i];
+            if (tok.Kind == TokenKind.StringLiteral) return true;
             if (tok.Kind != TokenKind.Keyword) continue;
             if (tok.Text == "/begin") return true;
             if (tok.Text == "/end") return false;

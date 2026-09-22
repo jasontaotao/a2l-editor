@@ -243,4 +243,25 @@ public class A2lMergeServiceTests
         result.MergedDocument!.Modules[0].ModPar.Should().Be("old par",
             "MOD_PAR 也受 acceptedChanges 门控（v0.20 无条件 compared-wins）");
     }
+    // ========================================================
+    // S1-T9 fix1: Diff 检出的 RefGroups 变化必须经 merge 存活
+    // ========================================================
+
+    [Fact]
+    public void Merge_RefGroupsChange_AppliedFromModified()
+    {
+        A2lGroup GroupWithRefGroups(string name, params string[] refGroups) =>
+            new(name, $"{name} desc", false,
+                Array.Empty<string>(), Array.Empty<string>(), new LineRange(0, 0),
+                null, refGroups);
+
+        var baseline = DiffFixtures.DocWith(groups: new[] { GroupWithRefGroups("G1", "S1") });
+        var modified = DiffFixtures.DocWith(groups: new[] { GroupWithRefGroups("G1", "S1", "S2") });
+
+        var result = _sut.Merge(baseline, modified);
+
+        result.AppliedCount.Should().Be(1);
+        result.MergedDocument!.Modules[0].Groups[0]
+            .RefGroups.Should().Equal("S1", "S2");
+    }
 }

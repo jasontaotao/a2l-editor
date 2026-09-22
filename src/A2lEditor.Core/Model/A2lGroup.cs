@@ -3,8 +3,9 @@ namespace A2lEditor.Core.Model;
 // S1-T9：SUB_GROUP 双形态承载 ——
 // ① 只列子组名的 SUB_GROUP：名字序列进父组 RefGroups（真机形状）；
 // ② 自带 REF_* 的命名 SUB_GROUP（v1.7x 允许）：作为 SubGroups 元素递归挂载。
-// 注：RefGroups 声明为非空（默认 null!，解析器始终传实际列表）—— brief 草图里的 `?`
-// 会让 brief 自己的 SelectMany(g => g.RefGroups) 在 TreatWarningsAsErrors 下编译失败（CS8603）。
+// 注：两个尾参可空（null 视为空集合），消费方按 ?? Array.Empty 惯用法取非空
+//（同 A2lModule.UnknownBlockList）——不用 null! 陷阱。brief 原测试的
+// SelectMany(g => g.RefGroups) 已随 S1-T9 fix1 同步补 ?? Array.Empty<string>()。
 public sealed record A2lGroup(
     string Name,
     string LongIdentifier,
@@ -12,8 +13,8 @@ public sealed record A2lGroup(
     IReadOnlyList<string> RefMeasurements,
     IReadOnlyList<string> RefCharacteristics,
     LineRange SourceLines,
-    IReadOnlyList<A2lGroup>? SubGroups = null,          // 自带 REF_* 的 SUB_GROUP（null 视为空）
-    IReadOnlyList<string> RefGroups = null!)              // 真机形状：SUB_GROUP 里那一串子组名
+    IReadOnlyList<A2lGroup>? SubGroups = null,      // 自带 REF_* 的 SUB_GROUP（null 视为空）
+    IReadOnlyList<string>? RefGroups = null)        // 真机形状：SUB_GROUP 里那一串子组名（null 视为空）
 {
     // 递归展平（含本层）：Diff/Merge 比较用，SUB_GROUP 里的 refs 不能漏。
     // 返回类型用 IReadOnlyList（仍是 IEnumerable<string>）：A2lMergeService.DeepEquals
@@ -23,9 +24,8 @@ public sealed record A2lGroup(
         get
         {
             var all = new List<string>(RefMeasurements);
-            if (SubGroups != null)
-                foreach (var sub in SubGroups)
-                    all.AddRange(sub.AllRefMeasurements);
+            foreach (var sub in SubGroups ?? Array.Empty<A2lGroup>())
+                all.AddRange(sub.AllRefMeasurements);
             return all;
         }
     }
@@ -35,9 +35,8 @@ public sealed record A2lGroup(
         get
         {
             var all = new List<string>(RefCharacteristics);
-            if (SubGroups != null)
-                foreach (var sub in SubGroups)
-                    all.AddRange(sub.AllRefCharacteristics);
+            foreach (var sub in SubGroups ?? Array.Empty<A2lGroup>())
+                all.AddRange(sub.AllRefCharacteristics);
             return all;
         }
     }
