@@ -1,11 +1,12 @@
 using System.Globalization;
 using System.Text;
+using A2lEditor.Core.IfData;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Serialization;
 
 namespace A2lEditor.Core.Parsing;
 
-public sealed class Asap131Parser
+public sealed partial class Asap131Parser
 {
     private readonly IReadOnlyList<Token> _tokens;
     private int _pos;
@@ -268,6 +269,7 @@ public sealed class Asap131Parser
         var axisPtsX = new List<A2lAxisPtsX>();  // v0.6: AXIS_PTS_X list
         var unknownBlocks = new List<A2lUnknownBlock>();  // v0.21 B1: 未知块逐字保留
         var memorySegments = new List<A2lMemorySegment>();  // S1-T5: MOD_PAR 容器内的段
+        A2lEditor.Core.IfData.XcpIfData? ifDataXcp = null;  // S1-T13: 模块级 IF_DATA XCP 挂载点
         string? moduleModPar = null;  // v0.3: track MOD_PAR comment
 
         // P0-A fix: only "/end MODULE" (with the matching block-name) terminates
@@ -353,6 +355,15 @@ public sealed class Asap131Parser
                     case "AXIS_PTS_X":
                         axisPtsX.Add(ParseAxisPtsX());
                         break;
+                    case "IF_DATA" when Current.Kind == TokenKind.Identifier &&
+                        string.Equals(Current.Text, "XCP", StringComparison.OrdinalIgnoreCase):
+                    {
+                        // S1-T13: 模块级 IF_DATA XCP 建模挂载；tag 非 XCP 的 IF_DATA
+                        //（CANAPE_ADDRESS_UPDATE 等）仍走 default 原样保真。
+                        Consume();   // tag: XCP
+                        ifDataXcp = ParseXcpIfData(XcpIfDataScope.ModuleLevel, beginLine, beginCol);
+                        break;
+                    }
                     default:
                     {
                         // v0.21 B1: 未知块原样捕获（不再仅丢弃），语义保存后仍可回写。
@@ -374,7 +385,8 @@ public sealed class Asap131Parser
         return new A2lModule(name, comment, measurements, characteristics, axisPts,
             compuMethods, recordLayouts, groups, moduleModPar,
             axisDescr, userRights, versionInfo, axisPtsX, range, unknownBlocks,
-            memorySegments);
+            memorySegments,
+            IfDataXcp: ifDataXcp);
     }
 
     // S1-T5: MOD_PAR 在 ASAP2 里是容器：内含 0..n 个 MEMORY_SEGMENT。旧实现只取

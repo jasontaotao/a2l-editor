@@ -189,6 +189,11 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         foreach (var ur in module.UserRights) WriteUserRights(sw, ur);
         foreach (var vi in module.VersionInfo) WriteVersionInfo(sw, vi);
 
+        // S1-T13: IF_DATA XCP 已建模；未编辑时整块原文输出（spec §8.3），保证语义
+        // emit 的 /begin IF_DATA 计数与源文一致（UnmodeledContentPreservedGuardTests）。
+        if (module.IfDataXcp is { SourceText.Length: > 0 })
+            sw.WriteLine(module.IfDataXcp.SourceText);
+
         // v0.21 B1: 未建模块（IF_DATA 等）原样 emit，防止语义保存丢数据。
         foreach (var ub in module.UnknownBlockList)
         {

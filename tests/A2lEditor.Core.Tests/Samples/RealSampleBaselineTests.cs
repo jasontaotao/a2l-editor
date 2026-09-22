@@ -47,13 +47,16 @@ public class RealSampleBaselineTests
     {
         // S1-T9 修好 SkipToMatchingEnd 不吃 Identifier 块名 + GROUP/SUB_GROUP 递归归属后，
         // REF_* 外泄归零（refs 挂到所属 GROUP 上，见 GroupAttributionTests）；
-        // S1-T5 已把 MEMORY_SEGMENT 归零；Task 11/13/14/15 把 IF_DATA 归零；
-        // A2ML 按设计保留原样保真。剩余 3 条 = IF_DATA 2 + A2ML 1（实测，brief 预估的 4 不含 MEMORY_SEGMENT 已清）。
+        // S1-T5 已把 MEMORY_SEGMENT 归零；S1-T13 挂载模块级 IF_DATA XCP；
+        // A2ML 按设计保留原样保真。S1-T13 起剩 2 条 = IF_DATA 1（CANAPE_ADDRESS_UPDATE）+ A2ML 1。
         var census = SampleFiles.WarningCensus(Asap131Parser.ParseFile(SampleFiles.RealPath));
         census.Should().NotContainKey("REF_MEASUREMENT");
         census.Should().NotContainKey("REF_CHARACTERISTIC");
-        census.Should().ContainKey("IF_DATA").WhoseValue.Should().Be(2);
+        // S1-T13: 模块级 IF_DATA XCP 挂载后，IF_DATA 警告 2 → 1（剩 CANAPE_ADDRESS_UPDATE
+        // 那份；A2ML 按设计保留原样保真）。注：实测 A2ML/CANAPE 都在 MODULE 内（9-35842 行），
+        // census 只数警告不分层，故分层口径不影响这里的数字。
+        census.Should().ContainKey("IF_DATA").WhoseValue.Should().Be(1);
         census.Should().ContainKey("A2ML").WhoseValue.Should().Be(1);
-        census.Values.Sum().Should().Be(3);
+        census.Values.Sum().Should().Be(2);
     }
 }

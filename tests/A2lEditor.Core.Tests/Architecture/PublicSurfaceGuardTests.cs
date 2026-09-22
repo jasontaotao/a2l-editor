@@ -70,6 +70,17 @@ public class PublicSurfaceGuardTests
         "A2lEditor.Core.Addressing.IMapSymbolTableAdapter", "A2lEditor.Core.Addressing.MapSymbolTableAdapter",
         "A2lEditor.Core.Addressing.MapSymbol", "A2lEditor.Core.Addressing.MapCoverageReport",
         "A2lEditor.Core.Addressing.InvalidMapException",
+        // IfData (18) — S1-T13 起：XcpIfData/XcpSchema/占位块 record 是 Phase C 的
+        // 公开模型面；Task 14–18 逐块填字段（不新增类型），名单到这里一次加齐。
+        "A2lEditor.Core.IfData.XcpIfData", "A2lEditor.Core.IfData.XcpIfDataScope",
+        "A2lEditor.Core.IfData.XcpMissingField", "A2lEditor.Core.IfData.XcpFieldKind",
+        "A2lEditor.Core.IfData.XcpTaggedKind", "A2lEditor.Core.IfData.XcpFieldSpec",
+        "A2lEditor.Core.IfData.XcpTaggedSpec", "A2lEditor.Core.IfData.XcpSchema",
+        "A2lEditor.Core.IfData.XcpProtocolLayer", "A2lEditor.Core.IfData.XcpDaq",
+        "A2lEditor.Core.IfData.XcpDaqList", "A2lEditor.Core.IfData.XcpEvent",
+        "A2lEditor.Core.IfData.XcpPag", "A2lEditor.Core.IfData.XcpPgm",
+        "A2lEditor.Core.IfData.XcpSector", "A2lEditor.Core.IfData.XcpOnCan",
+        "A2lEditor.Core.IfData.XcpSegment", "A2lEditor.Core.IfData.XcpAddressMapping",
         // Package facade (1)
         "A2lEditor.Core.Asap2PackageApi",
     };
@@ -89,9 +100,9 @@ public class PublicSurfaceGuardTests
     [Fact]
     public void ExportedTypeCount_LocksMeasuredN()
     {
-        // N = 51：spec §12 步 1b 要求把实测数记为 N 并加守卫。
+        // N = 53 → 71（S1-T13）：IfData 18 个公开类型（XcpIfData/XcpSchema/占位 record）。
         // 任何增减都必须同步改名单 + 本常量 + spec §3，缺一即红。
         // 51 → 53（S1-T12）：SaveGuard + IA2lEmitter（brief Step 4 点名的公开类型）。
-        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(53);
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(71);
     }
 }
