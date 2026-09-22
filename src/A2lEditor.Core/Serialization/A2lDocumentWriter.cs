@@ -323,18 +323,17 @@ public sealed class A2lDocumentWriter
         WriteEscapedString(sw, c.Unit);
         sw.WriteLine();
 
-        // S1-T10: 未建模换算表体原样贴出（UnsupportedBody 非空 ⇔ 表体未建模），并跳过
-        // COEFFS 分支——它对 TAB_VERB/TAB_INH 会写出一串语义错误的 0。贴出的内容是
-        // "可复现的近似原文"（重新加引号还原），逐字节原文由 Task 11 的对象级
-        // SourceText 负责，两者别混。
-        if (c.UnsupportedBody is { Length: > 0 })
-        {
-            sw.WriteLine(c.UnsupportedBody);
-        }
-        else if (!string.IsNullOrEmpty(c.ConversionType) &&
-            c.ConversionType != "IDENTICAL" &&
-            c.ConversionType != "TAB_NOINTP" &&
-            c.ConversionType != "TAB_VERB")
+        // S1-T10 fix1: COEFFS 建模族（RAT_FUNC 等不在未建模名单的类型）即使带了未建模
+        // 表体尾巴，也要先写 COEFFS 行、再贴 UnsupportedBody——两条信息互不挤掉，语义
+        // 往返零丢失。fix2: TAB_INH 在未建模名单内，空表体不许伪造 COEFFS 0 1 0 0 0 1。
+        // UnsupportedBody 是"可复现的近似原文"（重新加引号还原），逐字节原文由 Task 11
+        // 的对象级 SourceText 负责，两者别混。
+        var coeffsModeled = !string.IsNullOrEmpty(c.ConversionType) &&
+                            c.ConversionType != "IDENTICAL" &&
+                            c.ConversionType != "TAB_NOINTP" &&
+                            c.ConversionType != "TAB_VERB" &&
+                            c.ConversionType != "TAB_INH";
+        if (coeffsModeled)
         {
             sw.Write(" COEFFS ");
             sw.Write(c.CoeffA.ToString(CultureInfo.InvariantCulture));
@@ -344,6 +343,10 @@ public sealed class A2lDocumentWriter
             sw.Write(' '); sw.Write(c.CoeffE.ToString(CultureInfo.InvariantCulture));
             sw.Write(' '); sw.Write(c.CoeffF.ToString(CultureInfo.InvariantCulture));
             sw.WriteLine();
+        }
+        if (c.UnsupportedBody is { Length: > 0 })
+        {
+            sw.WriteLine(c.UnsupportedBody);
         }
         sw.WriteLine("/end COMPU_METHOD");
     }
