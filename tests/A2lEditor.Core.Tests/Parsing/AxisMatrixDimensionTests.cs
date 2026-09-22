@@ -132,7 +132,10 @@ public class AxisMatrixDimensionTests
         result.Errors.Should().Contain(e =>
             e.Severity == ErrorSeverity.Warning && e.Message.Contains("IF_DATA"));
         var c = doc.Modules[0].Characteristics.Single();
-        c.BodyTail.Should().Contain("EXTENDED_LIMITS").And.Contain("0").And.Contain("255");
+        // S1-T11b: EXTENDED_LIMITS 已建强类型——不再落尾巴，语义 emit 照常带出。
+        c.ExtLowerLimit.Should().Be(0);
+        c.ExtUpperLimit.Should().Be(255);
+        c.BodyTail.Should().NotContain("EXTENDED_LIMITS");
         c.BodyTail.Should().Contain(t => t.StartsWith("/begin IF_DATA") && t.Contains("/end IF_DATA"));
 
         var sw = new StringWriter();
@@ -182,6 +185,9 @@ public class AxisMatrixDimensionTests
 
         var back = serializer.DeserializeFromXml(serializer.SerializeToXml(doc));
         var c = back.Modules[0].Characteristics.Single();
-        c.BodyTail.Should().Contain("EXTENDED_LIMITS").And.Contain("0").And.Contain("255");
+        // S1-T11b: EXTENDED_LIMITS 建强类型后随 XML 往返，不再进 BodyTail。
+        c.ExtLowerLimit.Should().Be(0);
+        c.ExtUpperLimit.Should().Be(255);
+        c.BodyTail.Should().NotContain("EXTENDED_LIMITS");
     }
 }

@@ -557,15 +557,20 @@ public sealed class Asap131Parser
             }
         }
 
-        // S1-T11: ECU_ADDRESS 之后模型没吃的部分（FORMAT / EXTENDED_LIMITS / …）
-        // 原样进尾巴——语义保存不再销毁未建模属性（spec §8.3）。
+        // S1-T11b: 卡片四属性（FORMAT/EXTENDED_LIMITS/READONLY/CAL_ACCESS）建强类型
+        // （spec §5.6 断链 1–3 条）；没吃到的交给尾巴（§8.3 同一规矩）。
+        var attrs = new ObjectAttrs();
         var tail = new List<string>();
-        ConsumeUnmodeledTail(tail);
+        ConsumeObjectAttributes(attrs, tail);
         TryConsumeKeyword("/end");
         return new A2lMeasurement(name, longId, dataType, compuMethod,
             resolution, accuracy, lowerLimit, upperLimit, ecuAddress,
             new LineRange(startLine, Current.Line), ecuAddressText,
-            CaptureObjectRaw(beginLine, beginCol), JoinTail(tail));
+            CaptureObjectRaw(beginLine, beginCol), JoinTail(tail),
+            Format: attrs.Format,
+            ExtLowerLimit: attrs.ExtLower,
+            ExtUpperLimit: attrs.ExtUpper,
+            IsReadOnly: attrs.ReadOnly ? true : null);
     }
 
     private A2lCharacteristic ParseCharacteristic(int beginLine, int beginCol)
@@ -621,7 +626,11 @@ public sealed class Asap131Parser
             tail.MatrixDim.Count > 0 ? tail.MatrixDim.ToArray() : null,
             tail.Format,
             tail.BodyTail.Count > 0 ? tail.BodyTail : null,
-            CaptureObjectRaw(beginLine, beginCol));
+            CaptureObjectRaw(beginLine, beginCol),
+            ExtLowerLimit: tail.ExtLower,
+            ExtUpperLimit: tail.ExtUpper,
+            CalAccessKind: tail.CalKind,
+            CalAccessFlags: tail.CalFlags.Count > 0 ? tail.CalFlags : null);
     }
 
     private A2lAxisPts ParseAxisPts(int beginLine, int beginCol)
@@ -656,12 +665,22 @@ public sealed class Asap131Parser
         if (Current.Kind == TokenKind.Number) Consume();
         var lo = ParseNumber();
         var hi = ParseNumber();
-        var tail = new List<string>();   // S1-T11: MaxDiff 槽位/FORMAT 等未建模项原样保留
-        ConsumeUnmodeledTail(tail);
+        // S1-T11b: 普查实测 AXIS_PTS 上 FORMAT/EXTENDED_LIMITS 各 49 处，建强类型；
+        // READONLY/CAL_ACCESS 真机 0 处且本轮不建字段——原样转进尾巴，绝不静默吃。
+        var attrs = new ObjectAttrs();
+        var tail = new List<string>();
+        ConsumeObjectAttributes(attrs, tail);
+        if (attrs.ReadOnly) tail.Add("READONLY");
+        if (attrs.CalKind is not null || attrs.CalFlags.Count > 0)
+            tail.Add("CAL_ACCESS " + attrs.CalKind +
+                     (attrs.CalFlags.Count > 0 ? " " + string.Join(" ", attrs.CalFlags) : ""));
         TryConsumeKeyword("/end");
         return new A2lAxisPts(name, longId, recordLayout, addr, inputQty, compuMethod,
             n, lo, hi, new LineRange(startLine, Current.Line), addrText,
-            CaptureObjectRaw(beginLine, beginCol), JoinTail(tail));
+            CaptureObjectRaw(beginLine, beginCol), JoinTail(tail),
+            Format: attrs.Format,
+            ExtLowerLimit: attrs.ExtLower,
+            ExtUpperLimit: attrs.ExtUpper);
     }
 
     private A2lAxisPtsX ParseAxisPtsX()
@@ -983,8 +1002,8 @@ public sealed class Asap131Parser
     // MATRIX_DIM <n> [<m> [<k>]] 是 VAL_BLK 元素数的唯一来源；FORMAT "<串>"
     // 是对象级显示格式（Task 11b 的属性口子，先保证不被吃丢）；
     // /begin AXIS_DESCR 归属本对象；未知子块（IF_DATA 等）原样捕获进尾巴 +
-    // 提醒；其余 token 进尾巴，绝不静默吃。Task 11b 往本方法追加
-    // EXTENDED_LIMITS / READONLY / CAL_ACCESS 三个强类型 case。
+    // 提醒；其余 token 进尾巴，绝不静默吃。S1-T11b 往本方法追加
+    // EXTENDED_LIMITS / CAL_ACCESS 强类型 case（READONLY 真机 0 处，走默认进尾巴）。
     private void ConsumeCharacteristicTail(CharacteristicTail tail)
     {
         while (true)
@@ -1037,6 +1056,28 @@ public sealed class Asap131Parser
                     tail.Format = Consume().Text;
                 continue;
             }
+            // S1-T11b: EXTENDED_LIMITS 建强类型，收回 T9b 留在尾巴里的 emit 槽位。
+            if (IsTailKeyword("EXTENDED_LIMITS"))
+            {
+                Consume();
+                tail.ExtLower = ParseDoubleToken();
+                tail.ExtUpper = ParseDoubleToken();
+                continue;
+            }
+            // S1-T11b: CAL_ACCESS 旗标原样收下，不解释语义（§4.8：读不到就留空，不猜）。
+            // 旗标集合在下一个已知属性词/子块处收口，防止吃掉后续属性。
+            if (IsTailKeyword("CAL_ACCESS"))
+            {
+                Consume();
+                if (Current.Kind is TokenKind.Identifier or TokenKind.Keyword)
+                    tail.CalKind = Consume().Text;
+                while (Current.Kind is TokenKind.Identifier or TokenKind.Keyword &&
+                       !IsObjectAttrBoundary())
+                    tail.CalFlags.Add(Consume().Text);
+                continue;
+            }
+            // READONLY 在 CHARACTERISTIC 上真机 0 处且模型本轮不建字段——
+            // 走默认分支原样进尾巴，绝不静默吃。
 
             tail.BodyTail.Add(TailText(Consume()));
         }
@@ -1069,7 +1110,103 @@ public sealed class Asap131Parser
         public List<A2lAxisDescr> AxisDescrs { get; } = new();
         public List<uint> MatrixDim { get; } = new();
         public string? Format { get; set; }
+        // S1-T11b: EXTENDED_LIMITS / CAL_ACCESS 强类型槽位。
+        public double? ExtLower { get; set; }
+        public double? ExtUpper { get; set; }
+        public string? CalKind { get; set; }
+        public List<string> CalFlags { get; } = new();
         public List<string> BodyTail { get; } = new();
+    }
+
+    // S1-T11b: MEASUREMENT / AXIS_PTS 共用的对象属性收集器——只为让两个 Parse*
+    // 共用一次循环；调用点统一放在 ECU_ADDRESS（或等价位置参数）之后。
+    internal sealed class ObjectAttrs
+    {
+        public string? Format { get; set; }
+        public double? ExtLower { get; set; }
+        public double? ExtUpper { get; set; }
+        public bool ReadOnly { get; set; }
+        public string? CalKind { get; set; }
+        public List<string> CalFlags { get; } = new();
+    }
+
+    // S1-T11b: 只收 S1 要用的四个属性（spec §5.6 断链 1–3 条），扫到 /end 为止；
+    // 其余 token/子块按 ConsumeUnmodeledTail 同一规矩原样进 tail，绝不静默吃。
+    // 不能"见不认识的就 break"——真机属性无序（AXIS_PTS 上 DEPOSIT 夹在
+    // EXTENDED_LIMITS 与 FORMAT 中间，49/49），break 会把 FORMAT 漏进尾巴。
+    private void ConsumeObjectAttributes(ObjectAttrs a, List<string> tail)
+    {
+        while (Current.Kind != TokenKind.Eof &&
+               !(Current.Kind == TokenKind.Keyword && Current.Text == "/end"))
+        {
+            if (Current.Kind is TokenKind.Keyword or TokenKind.Identifier)
+            {
+                switch (Current.Text)
+                {
+                    case "FORMAT" when Current.Kind is TokenKind.Identifier or TokenKind.Keyword:
+                        Consume();
+                        if (Current.Kind == TokenKind.StringLiteral) a.Format = Consume().Text;
+                        continue;
+                    case "EXTENDED_LIMITS" when Current.Kind is TokenKind.Identifier or TokenKind.Keyword:
+                        Consume();
+                        a.ExtLower = ParseDoubleToken();
+                        a.ExtUpper = ParseDoubleToken();
+                        continue;
+                    case "READONLY" when Current.Kind is TokenKind.Identifier or TokenKind.Keyword:
+                        Consume();
+                        a.ReadOnly = true;
+                        continue;
+                    case "CAL_ACCESS" when Current.Kind is TokenKind.Identifier or TokenKind.Keyword:
+                        // 旗标语义本轮不解释，原样收下（§4.8：读不到就留空，不猜）。
+                        Consume();
+                        if (Current.Kind is TokenKind.Identifier or TokenKind.Keyword)
+                            a.CalKind = Consume().Text;
+                        while (Current.Kind is TokenKind.Identifier or TokenKind.Keyword &&
+                               !IsObjectAttrBoundary())
+                            a.CalFlags.Add(Consume().Text);
+                        continue;
+                }
+            }
+            if (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
+            {
+                int beginLine = Current.Line, beginCol = Current.Column;
+                Consume();
+                var sub = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
+                    ? Consume().Text : "?";
+                _errors.Add(Error($"Unknown block {sub}, preserved verbatim", ErrorSeverity.Warning));
+                SkipToMatchingEnd();
+                tail.Add(CaptureRawBlock(sub, beginLine, beginCol).RawText);
+                continue;
+            }
+            tail.Add(TailText(Consume()));
+        }
+    }
+
+    // CAL_ACCESS 旗标集合的收口：/end、/begin 子块或下一个已知对象属性词，
+    // 防止把后续属性 token 错收成旗标。
+    private bool IsObjectAttrBoundary()
+    {
+        if (Current.Kind is not (TokenKind.Keyword or TokenKind.Identifier)) return true;
+        return Current.Text.Equals("/end", StringComparison.OrdinalIgnoreCase) ||
+               Current.Text.Equals("/begin", StringComparison.OrdinalIgnoreCase) ||
+               Current.Text.Equals("FORMAT", StringComparison.OrdinalIgnoreCase) ||
+               Current.Text.Equals("EXTENDED_LIMITS", StringComparison.OrdinalIgnoreCase) ||
+               Current.Text.Equals("READONLY", StringComparison.OrdinalIgnoreCase) ||
+               Current.Text.Equals("CAL_ACCESS", StringComparison.OrdinalIgnoreCase) ||
+               Current.Text.Equals("MATRIX_DIM", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // S1-T11b: EXTENDED_LIMITS 的两个数值槽。非法 token 不吃，留给尾巴原样保留。
+    private double? ParseDoubleToken()
+    {
+        if (Current.Kind == TokenKind.Number &&
+            double.TryParse(Current.Text, NumberStyles.Float,
+                CultureInfo.InvariantCulture, out var value))
+        {
+            Consume();
+            return value;
+        }
+        return null;
     }
 
     private A2lUserRights ParseUserRights()

@@ -91,6 +91,10 @@ public sealed class A2lDocumentWriter
         if (!string.IsNullOrEmpty(bodyTail)) sw.WriteLine(bodyTail);
     }
 
+    // S1-T11b: EXTENDED_LIMITS 数值槽的 emit（"R" 保证往返稳定，invariant）。
+    private static string NumberOrZero(double? value) =>
+        value?.ToString("R", CultureInfo.InvariantCulture) ?? "0";
+
     private static void WriteEscapedString(TextWriter sw, string? s)
     {
         if (string.IsNullOrEmpty(s)) return;
@@ -250,6 +254,17 @@ public sealed class A2lDocumentWriter
             if (!string.IsNullOrEmpty(m.EcuAddressText)) sw.Write(m.EcuAddressText);
             else { sw.Write("0x"); sw.Write(m.EcuAddress.ToString("X")); }
         }
+        // S1-T11b: 强类型属性 emit 顺序固定（brief Step 4）——
+        // 位置参数 → ECU_ADDRESS → EXTENDED_LIMITS → FORMAT → READONLY → BodyTail。
+        if (m.ExtLowerLimit is not null || m.ExtUpperLimit is not null)
+        {
+            sw.Write(" EXTENDED_LIMITS ");
+            sw.Write(NumberOrZero(m.ExtLowerLimit));
+            sw.Write(' ');
+            sw.Write(NumberOrZero(m.ExtUpperLimit));
+        }
+        if (m.Format is not null) { sw.Write(" FORMAT "); WriteEscapedString(sw, m.Format); }
+        if (m.IsReadOnly == true) sw.Write(" READONLY");
         sw.WriteLine();
         WriteBodyTail(sw, m.BodyTail);
         sw.WriteLine("/end MEASUREMENT");
@@ -276,8 +291,23 @@ public sealed class A2lDocumentWriter
         sw.Write(c.UpperLimit);
         if (c.MaxDiff is not null) { sw.Write(' '); sw.Write(c.MaxDiff); }
         if (c.Conversion is not null) { sw.Write(' '); sw.Write(c.Conversion); }
-        // S1-T9b: 对象级 FORMAT（Task 11b 的属性口子，已建模就不许在 emit 路径丢）。
+        // S1-T9b: 对象级 FORMAT（已建模就不许在 emit 路径丢）。
+        // S1-T11b: emit 顺序固定（brief Step 4）——EXTENDED_LIMITS → FORMAT →
+        // READONLY → CAL_ACCESS，随后 MATRIX_DIM → AXIS_DESCR → BodyTail（T9b 冻结序）。
+        if (c.ExtLowerLimit is not null || c.ExtUpperLimit is not null)
+        {
+            sw.Write(" EXTENDED_LIMITS ");
+            sw.Write(NumberOrZero(c.ExtLowerLimit));
+            sw.Write(' ');
+            sw.Write(NumberOrZero(c.ExtUpperLimit));
+        }
         if (c.Format is not null) { sw.Write(" FORMAT "); WriteEscapedString(sw, c.Format); }
+        if (c.CalAccessKind is not null)
+        {
+            sw.Write(" CAL_ACCESS ");
+            sw.Write(c.CalAccessKind);
+            foreach (var flag in c.CalAccessFlags) { sw.Write(' '); sw.Write(flag); }
+        }
         sw.WriteLine();
 
         // S1-T9b: emit 顺序固定——位置参数 → MATRIX_DIM → 各 AXIS_DESCR 子块
@@ -316,6 +346,15 @@ public sealed class A2lDocumentWriter
         sw.Write(a.LowerLimit);
         sw.Write(' ');
         sw.Write(a.UpperLimit);
+        // S1-T11b: emit 顺序固定（brief Step 4）——EXTENDED_LIMITS → FORMAT → BodyTail。
+        if (a.ExtLowerLimit is not null || a.ExtUpperLimit is not null)
+        {
+            sw.Write(" EXTENDED_LIMITS ");
+            sw.Write(NumberOrZero(a.ExtLowerLimit));
+            sw.Write(' ');
+            sw.Write(NumberOrZero(a.ExtUpperLimit));
+        }
+        if (a.Format is not null) { sw.Write(" FORMAT "); WriteEscapedString(sw, a.Format); }
         sw.WriteLine();
         WriteBodyTail(sw, a.BodyTail);
         sw.WriteLine("/end AXIS_PTS");

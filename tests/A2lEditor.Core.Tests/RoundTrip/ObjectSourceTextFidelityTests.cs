@@ -25,9 +25,9 @@ public class ObjectSourceTextFidelityTests
         m.SourceText.Should().NotBeNull();
         m.SourceText.Should().StartWith("/begin MEASUREMENT").And.Contain("FORMAT \"%3.0\"")
             .And.EndWith("/end MEASUREMENT");
-        // FORMAT 未建模 → 必须进 BodyTail，编辑入口清掉 SourceText 后仍可贴回。
-        m.BodyTail.Should().NotBeNull("FORMAT 未建模，必须进尾巴");
-        m.BodyTail.Should().Contain("FORMAT");
+        // S1-T11b: FORMAT 已建强类型——不再落 BodyTail（同一文本不许两处存）。
+        m.Format.Should().Be("%3.0");
+        m.BodyTail.Should().NotContain("FORMAT");
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public class ObjectSourceTextFidelityTests
         outText.Should().Contain(Probe).And.Contain("0x1234");
         Regex.Matches(outText, "FORMAT \"").Count.Should().Be(ExpectedFormatCount,
             "改一个对象的地址不得让别的对象的 FORMAT 消失");
-        // 被编辑对象自己的 FORMAT 由 BodyTail 贴回。
+        // 被编辑对象自己的 FORMAT 由强类型字段 emit（S1-T11b），不再依赖尾巴贴回。
         Regex.Matches(outText, "FORMAT \"%3.0\"").Count.Should().BeGreaterOrEqualTo(1);
     }
 

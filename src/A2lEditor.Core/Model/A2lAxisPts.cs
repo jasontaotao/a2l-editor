@@ -19,4 +19,7 @@ public sealed record A2lAxisPts(
     LineRange SourceLines,
     string? EcuAddressText = null,
     string? SourceText = null,
-    string? BodyTail = null);
+    string? BodyTail = null,
+    string? Format = null,
+    double? ExtLowerLimit = null,
+    double? ExtUpperLimit = null);

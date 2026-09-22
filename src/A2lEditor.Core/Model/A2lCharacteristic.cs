@@ -28,11 +28,19 @@ public sealed record A2lCharacteristic(
     uint[]? MatrixDim = null,
     string? Format = null,
     IReadOnlyList<string>? BodyTail = null,
-    string? SourceText = null)
+    string? SourceText = null,
+    double? ExtLowerLimit = null,
+    double? ExtUpperLimit = null,
+    string? CalAccessKind = null,
+    IReadOnlyList<string>? CalAccessFlags = null)
 {
     /// <summary>内嵌 AXIS_DESCR（恒非空，保持位置参数兼容）。</summary>
     public IReadOnlyList<A2lAxisDescr> AxisDescrs { get; init; } =
         AxisDescrs ?? Array.Empty<A2lAxisDescr>();
+
+    /// <summary>CAL_ACCESS 旗标（恒非空）。S1-T11b：原样收下不解释语义（§4.8）。</summary>
+    public IReadOnlyList<string> CalAccessFlags { get; init; } =
+        CalAccessFlags ?? Array.Empty<string>();
 
     /// <summary>解析器未建模的尾巴 token/子块（恒非空，保持位置参数兼容）。</summary>
     public IReadOnlyList<string> BodyTail { get; init; } =

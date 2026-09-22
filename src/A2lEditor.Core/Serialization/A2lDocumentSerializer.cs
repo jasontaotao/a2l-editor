@@ -142,6 +142,11 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("EcuAddress", $"0x{v.EcuAddress:X}"),
         v.SourceText is { Length: > 0 } ? new XElement("SourceText", v.SourceText) : null,
         v.BodyTail is { Length: > 0 } ? new XElement("BodyTailText", v.BodyTail) : null,
+        // S1-T11b: 卡片四属性随 XML 往返（JSON 走 record 构造器自动映射）。
+        v.Format is not null ? new XElement("Format", v.Format) : null,
+        v.ExtLowerLimit is not null ? new XElement("ExtLowerLimit", NumberText(v.ExtLowerLimit)) : null,
+        v.ExtUpperLimit is not null ? new XElement("ExtUpperLimit", NumberText(v.ExtUpperLimit)) : null,
+        v.IsReadOnly is not null ? new XElement("IsReadOnly", v.IsReadOnly) : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildCharacteristic(A2lCharacteristic v) => new("Characteristic",
@@ -159,6 +164,13 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
             ? new XElement("MatrixDim", v.MatrixDim.Select(d => new XElement("Dim", d)))
             : null,
         v.Format is not null ? new XElement("Format", v.Format) : null,
+        // S1-T11b: EXTENDED_LIMITS / CAL_ACCESS 随 XML 往返。
+        v.ExtLowerLimit is not null ? new XElement("ExtLowerLimit", NumberText(v.ExtLowerLimit)) : null,
+        v.ExtUpperLimit is not null ? new XElement("ExtUpperLimit", NumberText(v.ExtUpperLimit)) : null,
+        v.CalAccessKind is not null ? new XElement("CalAccessKind", v.CalAccessKind) : null,
+        v.CalAccessFlags.Count > 0
+            ? new XElement("CalAccessFlags", v.CalAccessFlags.Select(f => new XElement("Flag", f)))
+            : null,
         v.AxisDescrs.Count > 0
             ? new XElement("AxisDescrs", v.AxisDescrs.Select(BuildAxisDescr))
             : null,
@@ -180,6 +192,10 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("UpperLimit", v.UpperLimit),
         v.SourceText is { Length: > 0 } ? new XElement("SourceText", v.SourceText) : null,
         v.BodyTail is { Length: > 0 } ? new XElement("BodyTailText", v.BodyTail) : null,
+        // S1-T11b: FORMAT / EXTENDED_LIMITS 随 XML 往返。
+        v.Format is not null ? new XElement("Format", v.Format) : null,
+        v.ExtLowerLimit is not null ? new XElement("ExtLowerLimit", NumberText(v.ExtLowerLimit)) : null,
+        v.ExtUpperLimit is not null ? new XElement("ExtUpperLimit", NumberText(v.ExtUpperLimit)) : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildAxisPtsX(A2lAxisPtsX v) => new("AxisPtsX",
@@ -382,7 +398,11 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         ParseHex(e.Element("EcuAddress")?.Value ?? "0"),
         ParseLineRange(e.Element("SourceLines")),
         SourceText: SourceTextOf(e),
-        BodyTail: BodyTailTextOf(e));
+        BodyTail: BodyTailTextOf(e),
+        Format: e.Element("Format")?.Value,
+        ExtLowerLimit: OptionalNumber(e.Element("ExtLowerLimit")?.Value),
+        ExtUpperLimit: OptionalNumber(e.Element("ExtUpperLimit")?.Value),
+        IsReadOnly: e.Element("IsReadOnly") is { } ro ? bool.Parse(ro.Value) : null);
 
     private static A2lCharacteristic ParseCharacteristic(XElement e) => new(
         e.Element("Name")?.Value ?? "",
@@ -402,7 +422,12 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
             .Select(ParseAxisDescr).ToList(),
         BodyTail: e.Element("BodyTail")?.Elements("Token")
             .Select(x => x.Value).ToList(),
-        SourceText: SourceTextOf(e));
+        SourceText: SourceTextOf(e),
+        ExtLowerLimit: OptionalNumber(e.Element("ExtLowerLimit")?.Value),
+        ExtUpperLimit: OptionalNumber(e.Element("ExtUpperLimit")?.Value),
+        CalAccessKind: e.Element("CalAccessKind")?.Value,
+        CalAccessFlags: e.Element("CalAccessFlags")?.Elements("Flag")
+            .Select(x => x.Value).ToList());
 
     private static A2lAxisPts ParseAxisPts(XElement e) => new(
         e.Element("Name")?.Value ?? "",
@@ -416,7 +441,10 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         e.Element("UpperLimit")?.Value ?? "",
         ParseLineRange(e.Element("SourceLines")),
         SourceText: SourceTextOf(e),
-        BodyTail: BodyTailTextOf(e));
+        BodyTail: BodyTailTextOf(e),
+        Format: e.Element("Format")?.Value,
+        ExtLowerLimit: OptionalNumber(e.Element("ExtLowerLimit")?.Value),
+        ExtUpperLimit: OptionalNumber(e.Element("ExtUpperLimit")?.Value));
 
     private static A2lAxisPtsX ParseAxisPtsX(XElement e) => new(
         e.Element("Name")?.Value ?? "",
@@ -528,6 +556,15 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
     // ---------------------------------------------------------------
     // 辅助
     // ---------------------------------------------------------------
+
+    // S1-T11b: EXTENDED_LIMITS 数值槽的 XML 文本编解码（invariant，往返稳定）。
+    private static string NumberText(double? value) =>
+        value?.ToString("R", CultureInfo.InvariantCulture) ?? "";
+
+    private static double? OptionalNumber(string? text) =>
+        string.IsNullOrEmpty(text)
+            ? null
+            : double.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture);
 
     private static ulong ParseHex(string s)
     {
