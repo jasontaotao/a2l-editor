@@ -220,6 +220,50 @@ public static class XcpSchema
     /// <summary>§4.1 那 10 个带位置前缀的块名。</summary>
     public static IReadOnlyList<string> Blocks { get; } = Table.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray();
 
+    // spec §7.4：schema 是解析期自检的基准，表本身先得自检——首次触达 XcpSchema
+    // 时校验 10 个块的位置项数与 OPTIONAL_CMD 码表条数。数字写死在这里（来源：
+    // spec §4.1 实测 + brief Step 1），表被改坏时当场炸成可诊断的
+    // InvalidOperationException（指名块、实际值、期望值），绝不放它退化成
+    // KeyNotFoundException 或静默错位——错位是 §4.1 定义的头号风险面。
+    static XcpSchema()
+    {
+        var expectedCounts = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["PROTOCOL_LAYER"] = 12,   // a2l 747-777
+            ["DAQ"] = 10,              // a2l 778-807
+            ["DAQ_LIST"] = 1,          // a2l 789-796
+            ["EVENT"] = 8,             // a2l 797-806
+            ["PAG"] = 1,               // a2l 808-810
+            ["PGM"] = 3,               // a2l 811-814
+            ["SECTOR"] = 7,            // a2l 815-823
+            ["XCP_ON_CAN"] = 1,        // a2l 825-835
+            ["SEGMENT"] = 5,           // a2l 845-849
+            ["ADDRESS_MAPPING"] = 3,   // a2l 851-854
+        };
+
+        foreach (var (block, expected) in expectedCounts)
+        {
+            if (!Table.TryGetValue(block, out var specs))
+                throw new InvalidOperationException(
+                    $"XcpSchema self-check: positional table is missing block '{block}' (spec §4.1)");
+            if (specs.Length != expected)
+                throw new InvalidOperationException(
+                    $"XcpSchema self-check: block '{block}' has {specs.Length} positional specs, expected {expected} (spec §4.1)");
+        }
+
+        var extras = Table.Keys.Where(k => !expectedCounts.ContainsKey(k)).ToList();
+        if (extras.Count > 0)
+            throw new InvalidOperationException(
+                "XcpSchema self-check: positional table has unexpected blocks: " + string.Join(", ", extras));
+
+        if (!EnumTable.TryGetValue("PROTOCOL_LAYER.OPTIONAL_CMD", out var optionalCmds))
+            throw new InvalidOperationException(
+                "XcpSchema self-check: enum table is missing 'PROTOCOL_LAYER.OPTIONAL_CMD'");
+        if (optionalCmds.Length != 52)
+            throw new InvalidOperationException(
+                $"XcpSchema self-check: OPTIONAL_CMD has {optionalCmds.Length} entries, expected 52 (A2ML 36-87)");
+    }
+
     public static IReadOnlyList<XcpFieldSpec> PositionalOf(string block) =>
         Table.TryGetValue(block, out var specs) ? specs
             : throw new KeyNotFoundException($"XcpSchema: unknown block '{block}'");

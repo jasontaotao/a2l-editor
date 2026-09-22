@@ -62,6 +62,50 @@ public class XcpIfDataMountTests
     }
 
     [Fact]
+    public void Synthetic_Module_Level_Segment_With_AddressMapping_Parses_Positonally()
+    {
+        // spec §7.4 parse-time schema 自检的合成覆盖：SEGMENT 5 位置项 +
+        // ADDRESS_MAPPING 3 位置项走 schema 校验。占位 record 本轮只存
+        // SourceText + Missing，"值入模"= 原文保真 + 零 Missing/Unmodelled；
+        // 字段值断言（0/2/0x20015F00/0x8000…）等 T18 拆 record 时补。
+        const string a2l = "ASAP2_VERSION 1 40\n/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+            "/begin IF_DATA XCP\n/begin SEGMENT\n 0x00 0x02 0x00 0x00 0x00\n" +
+            " /begin ADDRESS_MAPPING\n 0x20015F00 0x20015F00 0x8000\n /end ADDRESS_MAPPING\n" +
+            "/end SEGMENT\n/end IF_DATA\n" +
+            "/end MODULE\n/end PROJECT\n";
+        var r = Asap131Parser.ParseText(a2l);
+        r.Errors.Should().NotContain(e => e.Severity == ErrorSeverity.Error || e.Severity == ErrorSeverity.Fatal);
+        var xcp = r.Value!.Modules[0].IfDataXcp!;
+        xcp.Segments.Should().ContainSingle("SEGMENT 在模块级白名单内");
+        xcp.Segments[0].Missing.Should().BeEmpty();
+        xcp.Segments[0].SourceText.Should().Contain("0x20015F00").And.Contain("0x8000")
+            .And.Contain("/begin ADDRESS_MAPPING").And.EndWith("/end SEGMENT");
+        xcp.Unmodelled.Should().BeEmpty();
+        xcp.Missing.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Synthetic_Segment_Positional_Defect_Degrades_With_Missing()
+    {
+        // 第 2 位 NUMBER_OF_PAGES（uchar）写成关键字 → 整块降级 + Missing 指行（spec §9）。
+        // 顺带覆盖 SEGMENT 降级路径（含嵌套 ADDRESS_MAPPING 一起原样保真）。
+        const string bad = "ASAP2_VERSION 1 40\n/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+            "/begin IF_DATA XCP\n/begin SEGMENT\n 0x00 NOT_A_NUMBER 0x00 0x00 0x00\n" +
+            " /begin ADDRESS_MAPPING\n 0x20015F00 0x20015F00 0x8000\n /end ADDRESS_MAPPING\n" +
+            "/end SEGMENT\n/end IF_DATA\n" +
+            "/end MODULE\n/end PROJECT\n";
+        var r = Asap131Parser.ParseText(bad);
+        r.Errors.Should().Contain(e => e.Severity == ErrorSeverity.Warning &&
+            e.Message.Contains("SEGMENT") && e.Message.Contains("NUMBER_OF_PAGES"));
+        var xcp = r.Value!.Modules[0].IfDataXcp!;
+        xcp.Segments.Should().BeEmpty("整块降级 = 不建模");
+        xcp.Missing.Should().ContainSingle(f => f.Field == "NUMBER_OF_PAGES");
+        xcp.Unmodelled.Single().RawText.Should().Contain("/begin SEGMENT")
+            .And.Contain("0x20015F00")
+            .And.EndWith("/end SEGMENT");
+    }
+
+    [Fact]
     public void MemorySegment_Embedded_XcpIfData_Stays_Verbatim_This_Round()
     {
         // 真机 844+ 行：MEMORY_SEGMENT 内嵌 IF_DATA XCP 本轮不挂载（Task 18 的事），

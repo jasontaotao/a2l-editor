@@ -94,8 +94,18 @@ public sealed partial class Asap131Parser
                 case "DAQ":            daq = TryBlock(ParseXcpDaq, sub, bl, bc, beginPos, unmodelled, missing); break;
                 case "PAG":            pag = TryBlock(ParseXcpPag, sub, bl, bc, beginPos, unmodelled, missing); break;
                 case "PGM":            pgm = TryBlock(ParseXcpPgm, sub, bl, bc, beginPos, unmodelled, missing); break;
-                case "XCP_ON_CAN":     onCan.Add(TryBlock(ParseXcpOnCan, sub, bl, bc, beginPos, unmodelled, missing)!); break;
-                case "SEGMENT":        segments.Add(TryBlock(ParseXcpSegment, sub, bl, bc, beginPos, unmodelled, missing)!); break;
+                case "XCP_ON_CAN":
+                {
+                    var oc = TryBlock(ParseXcpOnCan, sub, bl, bc, beginPos, unmodelled, missing);
+                    if (oc is not null) onCan.Add(oc);   // 降级时 TryBlock 返回 null，不进列表
+                    break;
+                }
+                case "SEGMENT":
+                {
+                    var seg = TryBlock(ParseXcpSegment, sub, bl, bc, beginPos, unmodelled, missing);
+                    if (seg is not null) segments.Add(seg);
+                    break;
+                }
                 default:               // DAQ_EVENT：本轮只保真（spec §4.2），原样收进 Unmodelled
                     SkipToMatchingEnd();
                     unmodelled.Add(CaptureRawBlock(sub, bl, bc));
@@ -145,6 +155,12 @@ public sealed partial class Asap131Parser
             _errors.Add(Error($"IF_DATA XCP {block}: {ex.Field} {ex.Reason} at line {ex.Line}, " +
                               "block not modelled, preserved verbatim", ErrorSeverity.Warning));
             _pos = beginPos;
+            // 先把 "/begin <sub>" 两个 token 吃掉再 SkipToMatchingEnd：后者假设
+            // Current 已在块内（depth=1 起）。不这样做的话，块的 /begin 会把 depth
+            // 抬到 2，SkipToMatchingEnd 会越位多吃外层的 "/end IF_DATA"，
+            // CaptureRawBlock 的原文也因此拖上 IF_DATA 的收尾。
+            Consume();   // /begin
+            Consume();   // 块名（tag；Keyword/Identifier 形态均按字面吃）
             SkipToMatchingEnd();
             unmodelled.Add(CaptureRawBlock(block, line, col));
             _xcpSubBlockEndConsumed = true;   // /end <sub> 已被吃掉，调用方据此跳过 /end IF_DATA
@@ -305,6 +321,10 @@ public sealed partial class Asap131Parser
     /// 已知 tag 用 ReadTaggedWord 做 present/absent 匹配：Flag 无值，其余吃 1 个值
     /// token（枚举值本轮不校验——§7 的值级对账是后续任务的活）；未知 token 原样
     /// 消费，不猜义。/begin 出现在尾部 = 结构异常 → 整块降级。
+    /// 已知 Block 形态的 tagged 项（DAQ 的 STIM/TIMESTAMP_SUPPORTED、SEGMENT 的
+    /// CHECKSUM/PAGE、XCP_ON_CAN 的 DAQ_LIST_CAN_ID 等，第三方文件会出现）在尾部
+    /// 遇到即按"结构异常"整块降级为原样保真——本轮不建它们的值，宁降级不猜位；
+    /// 逐个入模排在 Task 14–18（对应 record 已占位）。
     /// </summary>
     private void ConsumeTaggedTail(string block)
     {
