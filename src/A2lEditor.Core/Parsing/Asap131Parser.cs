@@ -188,6 +188,7 @@ public sealed class Asap131Parser
         var versionInfo = new List<A2lVersionInfo>();
         var axisPtsX = new List<A2lAxisPtsX>();  // v0.6: AXIS_PTS_X list
         var unknownBlocks = new List<A2lUnknownBlock>();  // v0.21 B1: 未知块逐字保留
+        var memorySegments = new List<A2lMemorySegment>();  // S1-T5: MOD_PAR 容器内的段
         string? moduleModPar = null;  // v0.3: track MOD_PAR comment
 
         // P0-A fix: only "/end MODULE" (with the matching block-name) terminates
@@ -245,9 +246,11 @@ public sealed class Asap131Parser
                         break;
                     case "MOD_PAR":
                     {
+                        // S1-T5: MOD_PAR 是容器，内含 0..n 个 MEMORY_SEGMENT；
+                        // 旧实现只取注释就收尾，段块全部漏到 MODULE 层。
                         string mpComment = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
-                        TryConsumeKeyword("/end");
                         moduleModPar = mpComment;
+                        ParseModParBody(memorySegments, unknownBlocks);
                         break;
                     }
                     case "MOD_COMMON":
@@ -291,7 +294,100 @@ public sealed class Asap131Parser
         range = new LineRange(startLine, endLine);
         return new A2lModule(name, comment, measurements, characteristics, axisPts,
             compuMethods, recordLayouts, groups, moduleModPar,
-            axisDescr, userRights, versionInfo, axisPtsX, range, unknownBlocks);
+            axisDescr, userRights, versionInfo, axisPtsX, range, unknownBlocks,
+            memorySegments);
+    }
+
+    // S1-T5: MOD_PAR 在 ASAP2 里是容器：内含 0..n 个 MEMORY_SEGMENT。旧实现只取
+    // 注释就 TryConsumeKeyword("/end") 收尾，导致段块漏到 MODULE 层（spec §1.2
+    // 的 MEMORY_SEGMENT 警告成因）。
+    private void ParseModParBody(List<A2lMemorySegment> sink, List<A2lUnknownBlock> unknownSink)
+    {
+        while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
+        {
+            int beginLine = Current.Line, beginCol = Current.Column;
+            Consume();
+            var inner = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
+                ? Consume().Text : "?";
+            if (inner == "MEMORY_SEGMENT")
+            {
+                var seg = TryParseMemorySegment(beginLine, beginCol, unknownSink);
+                if (seg is not null) sink.Add(seg);
+            }
+            else
+            {
+                _errors.Add(Error($"Unknown block {inner}, preserved verbatim", ErrorSeverity.Warning));
+                SkipToMatchingEnd();
+                unknownSink.Add(CaptureRawBlock(inner, beginLine, beginCol));
+            }
+        }
+        TryConsumeKeyword("/end");   // MOD_PAR
+    }
+
+    // S1-T5: MEMORY_SEGMENT 位置头 7 个 token（name longId memType bank dist
+    // addr size）必填。缺任何一项 → 整块降级为原样保真、进 UnknownBlockList
+    //（spec §9 "位置项缺失 → 整块不建模"），不拿 0/空值凑。
+    private A2lMemorySegment? TryParseMemorySegment(int beginLine, int beginCol,
+        List<A2lUnknownBlock> unknownSink)
+    {
+        int headStart = _pos;
+        string name = Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.StringLiteral
+            ? Consume().Text : "";
+        string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
+        string memType = ConsumeWordOrEmpty();
+        string bank = ConsumeWordOrEmpty();
+        string dist = ConsumeWordOrEmpty();
+        ulong addr = ConsumeNumberOr(0);
+        ulong size = ConsumeNumberOr(0);
+
+        // 用消费计数判断缺项而非值判空 —— longId 的合法值可以是空串 ""。
+        if (_pos - headStart < 7)
+        {
+            _errors.Add(Error($"MEMORY_SEGMENT '{name}': positional head incomplete, preserved verbatim",
+                ErrorSeverity.Warning));
+            _pos = headStart;
+            SkipToMatchingEnd();
+            unknownSink.Add(CaptureRawBlock("MEMORY_SEGMENT", beginLine, beginCol));
+            return null;
+        }
+
+        // 尾随标志 ×5：原样存 token 文本（真机是 5 个 "-1"），不猜含义。
+        // lexer 把 "-1" 读成 Number token；Symbol '-' 分支仅作防御。
+        var tail = new List<string>();
+        while (Current.Kind == TokenKind.Number ||
+               (Current.Kind == TokenKind.Symbol && Current.Text == "-"))
+            tail.Add(Consume().Text);
+
+        // 内嵌块（真机是 IF_DATA XCP /begin SEGMENT）：Task 13 前原样保真，
+        // 不单独记警告（spec §8：未建模的东西原样保真）。
+        var ifData = new List<A2lUnknownBlock>();
+        while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
+        {
+            int bl = Current.Line, bc = Current.Column;
+            Consume();
+            string bname = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
+                ? Consume().Text : "?";
+            SkipToMatchingEnd();
+            ifData.Add(CaptureRawBlock(bname, bl, bc));
+        }
+        TryConsumeKeyword("/end");
+        return new A2lMemorySegment(name, longId, memType, bank, dist, addr, size, tail,
+            new LineRange(beginLine, Current.Line), ifData);
+    }
+
+    // S1-T5: 位置项助手 —— 只在 token 类型匹配时消费；不匹配交空值，由调用方
+    // 按"位置项缺失 → 整块降级"处理（spec §4.8：读不到就留空，不拿默认值凑）。
+    private string ConsumeWordOrEmpty()
+    {
+        return Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
+            ? Consume().Text : "";
+    }
+
+    private ulong ConsumeNumberOr(ulong fallback)
+    {
+        if (Current.Kind != TokenKind.Number) return fallback;
+        var (value, _) = ParseEcuAddress(Consume().Text);  // 0x/十进制/字母十六进制同 ECU_ADDRESS 规则
+        return value;
     }
 
     // v0.3 PATCH: stash for MOD_COMMON found inside a MODULE block (v1.61 layout).

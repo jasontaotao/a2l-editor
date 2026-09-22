@@ -17,9 +17,14 @@ public sealed record A2lModule(
     IReadOnlyList<A2lVersionInfo> VersionInfo,
     IReadOnlyList<A2lAxisPtsX> AxisPtsX,
     LineRange SourceLines,
-    IReadOnlyList<A2lUnknownBlock>? UnknownBlocks = null)
+    IReadOnlyList<A2lUnknownBlock>? UnknownBlocks = null,
+    IReadOnlyList<A2lMemorySegment>? MemorySegments = null)
 {
     /// <summary>解析器未建模、按源文逐字保留的块（v0.21 B1）。恒非空。</summary>
     public IReadOnlyList<A2lUnknownBlock> UnknownBlockList =>
         UnknownBlocks ?? Array.Empty<A2lUnknownBlock>();
+
+    /// <summary>MOD_PAR 容器内的 MEMORY_SEGMENT 列表（S1-T5）。恒非空。</summary>
+    public IReadOnlyList<A2lMemorySegment> MemorySegmentList =>
+        MemorySegments ?? Array.Empty<A2lMemorySegment>();
 }

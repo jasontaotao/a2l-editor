@@ -43,13 +43,12 @@ public class RealSampleBaselineTests
     [Fact]
     public void RealSample_CurrentWarningCensus_IsTheKnownDefectList()
     {
-        // Task 8 把 REF_* 归零；Task 9 把 MEMORY_SEGMENT 归零；Task 11/13/14/15 把 IF_DATA 归零。
+        // Task 8 把 REF_* 归零；S1-T5 已把 MEMORY_SEGMENT 归零；Task 11/13/14/15 把 IF_DATA 归零。
         var census = SampleFiles.WarningCensus(Asap131Parser.ParseFile(SampleFiles.RealPath));
         census.Should().ContainKey("REF_MEASUREMENT").WhoseValue.Should().Be(23);
         census.Should().ContainKey("REF_CHARACTERISTIC").WhoseValue.Should().Be(6);
         census.Should().ContainKey("IF_DATA").WhoseValue.Should().Be(2);
-        census.Should().ContainKey("MEMORY_SEGMENT").WhoseValue.Should().Be(1);
         census.Should().ContainKey("A2ML").WhoseValue.Should().Be(1);
-        census.Values.Sum().Should().Be(33);
+        census.Values.Sum().Should().Be(32);
     }
 }

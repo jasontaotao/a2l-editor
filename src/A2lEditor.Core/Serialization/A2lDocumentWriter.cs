@@ -119,8 +119,17 @@ public sealed class A2lDocumentWriter
         StringLiteralEscaper.EmitMultiLine(sw, module.Comment);
         sw.WriteLine();
 
-        // v0.3: MOD_PAR block (per module, if present)
-        if (module.ModPar is not null)
+        // v0.3 + S1-T5: MOD_PAR 是容器。没有 MEMORY_SEGMENT 时保持原单行形式
+        //（BmsModel 逐字节往返不漂）；有段时展开为容器形式。
+        if (module.MemorySegmentList.Count > 0)
+        {
+            sw.Write("/begin MOD_PAR ");
+            StringLiteralEscaper.EmitMultiLine(sw, module.ModPar);
+            sw.WriteLine();
+            foreach (var seg in module.MemorySegmentList) WriteMemorySegment(sw, seg);
+            sw.WriteLine("/end MOD_PAR");
+        }
+        else if (module.ModPar is not null)
         {
             sw.Write("/begin MOD_PAR ");
             StringLiteralEscaper.EmitMultiLine(sw, module.ModPar);
@@ -146,6 +155,43 @@ public sealed class A2lDocumentWriter
         }
 
         sw.WriteLine("/end MODULE");
+    }
+
+    // S1-T5: MEMORY_SEGMENT 按位置序 emit；TailFlags 逐个原样写；内嵌 IF_DATA
+    // 走 ub.RawText 原样 emit（Task 13 前不建模 XCP）。
+    private static void WriteMemorySegment(TextWriter sw, A2lMemorySegment s)
+    {
+        sw.WriteLine("/begin MEMORY_SEGMENT");
+        sw.Write("  ");
+        sw.Write(s.Name);
+        sw.Write(' ');
+        // LongIdentifier 可合法为空串（真机 CALROM 的 longId 就是 ""）——
+        // EmitMultiLine 对空串不写引号会导致重解析缺项，这里显式成对输出。
+        sw.Write('"');
+        if (s.LongIdentifier.Length > 0) sw.Write(StringLiteralEscaper.Escape(s.LongIdentifier));
+        sw.Write('"');
+        sw.WriteLine();
+        sw.Write("  ");
+        sw.Write(s.MemoryType);
+        sw.Write(' ');
+        sw.Write(s.BankType);
+        sw.Write(' ');
+        sw.Write(s.Distribution);
+        sw.Write(" 0x");
+        sw.Write(s.Address.ToString("X"));
+        sw.Write(" 0x");
+        sw.Write(s.Size.ToString("X"));
+        foreach (var flag in s.TailFlags)
+        {
+            sw.Write(' ');
+            sw.Write(flag);
+        }
+        sw.WriteLine();
+        foreach (var ub in s.IfDataBlocks ?? Array.Empty<A2lUnknownBlock>())
+        {
+            sw.WriteLine(ub.RawText);
+        }
+        sw.WriteLine("/end MEMORY_SEGMENT");
     }
 
     private static void WriteMeasurement(TextWriter sw, A2lMeasurement m)

@@ -98,7 +98,32 @@ public sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("UserRights", m.UserRights.Select(BuildUserRights)),
         new XElement("VersionInfo", m.VersionInfo.Select(BuildVersionInfo)),
         new XElement("AxisPtsX", m.AxisPtsX.Select(BuildAxisPtsX)),
+        BuildMemorySegments(m.MemorySegments),
         BuildLineRange(m.SourceLines));
+
+    // S1-T5: MEMORY_SEGMENT 随 XML/JSON 往返。JSON 走 record 构造器自动映射；
+    // XML 手工补齐。缺省（无段）不写节点，保持旧文档兼容。
+    private static XElement? BuildMemorySegments(IReadOnlyList<A2lMemorySegment>? segs) =>
+        segs is null || segs.Count == 0
+            ? null
+            : new XElement("MemorySegments", segs.Select(BuildMemorySegment));
+
+    private static XElement BuildMemorySegment(A2lMemorySegment s) => new("MemorySegment",
+        new XElement("Name", s.Name),
+        new XElement("LongIdentifier", s.LongIdentifier),
+        new XElement("MemoryType", s.MemoryType),
+        new XElement("BankType", s.BankType),
+        new XElement("Distribution", s.Distribution),
+        new XElement("Address", $"0x{s.Address:X}"),
+        new XElement("Size", $"0x{s.Size:X}"),
+        new XElement("TailFlags", s.TailFlags.Select(t => new XElement("Flag", t))),
+        s.IfDataBlocks is { Count: > 0 }
+            ? new XElement("IfDataBlocks", s.IfDataBlocks.Select(b =>
+                new XElement("Block",
+                    new XElement("BlockType", b.BlockType),
+                    new XElement("RawText", b.RawText))))
+            : null,
+        BuildLineRange(s.SourceLines));
 
     private static XElement BuildMeasurement(A2lMeasurement v) => new("Measurement",
         new XElement("Name", v.Name),
@@ -273,12 +298,34 @@ public sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         var axisPtsX = elem.Element("AxisPtsX")
             ?.Elements("AxisPtsX").Select(ParseAxisPtsX).ToList() ?? new List<A2lAxisPtsX>();
 
+        // S1-T5: XML 往返带上 MEMORY_SEGMENT（含内嵌 IF_DATA 原文）。
+        var memorySegments = elem.Element("MemorySegments")
+            ?.Elements("MemorySegment").Select(ParseMemorySegment).ToList();
+
         var sourceLines = ParseLineRange(elem.Element("SourceLines"));
 
         return new A2lModule(name, comment, measurements, characteristics, axisPts,
             compuMethods, recordLayouts, groups, modPar, axisDescr, userRights,
-            versionInfo, axisPtsX, sourceLines);
+            versionInfo, axisPtsX, sourceLines, null, memorySegments);
     }
+
+    private static A2lMemorySegment ParseMemorySegment(XElement e) => new(
+        e.Element("Name")?.Value ?? "",
+        e.Element("LongIdentifier")?.Value ?? "",
+        e.Element("MemoryType")?.Value ?? "",
+        e.Element("BankType")?.Value ?? "",
+        e.Element("Distribution")?.Value ?? "",
+        ParseHex(e.Element("Address")?.Value ?? "0x0"),
+        ParseHex(e.Element("Size")?.Value ?? "0x0"),
+        (e.Element("TailFlags")?.Elements("Flag").Select(x => x.Value)
+            ?? Enumerable.Empty<string>()).ToList(),
+        ParseLineRange(e.Element("SourceLines")),
+        e.Element("IfDataBlocks") is { } ib
+            ? ib.Elements("Block").Select(b => new A2lUnknownBlock(
+                b.Element("BlockType")?.Value ?? "",
+                b.Element("RawText")?.Value ?? "",
+                new LineRange(0, 0))).ToList()
+            : null);
 
     private static A2lMeasurement ParseMeasurement(XElement e) => new(
         e.Element("Name")?.Value ?? "",
