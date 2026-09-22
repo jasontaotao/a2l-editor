@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>A2lEditor.Excel</AssemblyName>
+    <RootNamespace>A2lEditor.Core.Skeleton</RootNamespace>
+    <PackageId>PeakCan.ASAP2.Excel</PackageId>
+    <Version>0.1.0</Version>
+    <PackageVersion>0.1.0</PackageVersion>
+    <VersionPrefix>0.1.0</VersionPrefix>
+    <Description>Excel &lt;-&gt; A2L skeleton import/export, add-on to PeakCan.ASAP2.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.104.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\A2lEditor.Core\A2lEditor.Core.csproj" />
+  </ItemGroup>
+</Project>
