@@ -262,6 +262,14 @@ public static class XcpSchema
         if (optionalCmds.Length != 52)
             throw new InvalidOperationException(
                 $"XcpSchema self-check: OPTIONAL_CMD has {optionalCmds.Length} entries, expected 52 (A2ML 36-87)");
+
+        // parked (T15) 还账：ReadTaggedUint 查不到 tag 时用 default(XcpTaggedSpec).Kind
+        // 表示"按 uint 不设界"——这依赖 XcpTaggedKind.Uint 的枚举序恒为 0。有人重排
+        // 枚举就会把"未知 tag 不设界"静默变成别的界限（或反之），在这里当场炸。
+        if (default(XcpTaggedKind) != XcpTaggedKind.Uint)
+            throw new InvalidOperationException(
+                "XcpSchema self-check: XcpTaggedKind.Uint must stay 0 — " +
+                "ReadTaggedUint relies on default(XcpTaggedSpec).Kind == Uint meaning 'no bound'");
     }
 
     public static IReadOnlyList<XcpFieldSpec> PositionalOf(string block) =>

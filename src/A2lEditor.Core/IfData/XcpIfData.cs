@@ -84,14 +84,31 @@ public sealed record XcpEventChannel(string Name, string ShortName, uint Number,
     public bool HasTimestamp => false;
 }
 
-/// <summary>PAG（a2l 808-810）。Task 16 填。</summary>
-public sealed record XcpPag(string SourceText, IReadOnlyList<XcpMissingField> Missing);
+/// <summary>
+/// PAG（a2l 808-810）。MAX_SEGMENTS 位置项 + FREEZE_SUPPORTED 无值旗标（真机未声明
+/// → false；旗标缺席是合法形态，不进 Missing——§4.8 只管"该有而没有"的位置项）。
+/// </summary>
+public sealed record XcpPag(uint? MaxSegments, bool FreezeSupported,
+    IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
-/// <summary>PGM（a2l 811-824）。Task 16 填 + SECTOR 子块。</summary>
-public sealed record XcpPgm(string SourceText, IReadOnlyList<XcpMissingField> Missing);
+/// <summary>
+/// PGM（a2l 811-824）。3 位置项 + SECTOR 子块。PGM_MODE 存 A2ML 枚举原文
+///（解析期对 XcpSchema.EnumOf("PGM","PGM_MODE") 自检，未知值整块降级）。
+/// MaxCtoPgmLine 是 MAX_CTO_PGM 值 token 的真机行号：§4.7-b 的报警要指到 token
+///（与 T14 ByteOrderLine 同一口径），模型对 MaxCtoPgm=0 原样保留、绝不改值。
+/// </summary>
+public sealed record XcpPgm(string PgmMode, uint? MaxSectors, uint? MaxCtoPgm,
+    IReadOnlyList<XcpSector> Sectors, int MaxCtoPgmLine,
+    IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
-/// <summary>PGM 内嵌 SECTOR（a2l 815-823）。Task 16 填 7 个全位置项。</summary>
-public sealed record XcpSector(string SourceText, IReadOnlyList<XcpMissingField> Missing);
+/// <summary>
+/// PGM 内嵌 SECTOR（a2l 815-823）。7 个全位置项；后三项是 A2ML 注释里的
+/// 清除/编程序列号与编程方法（brief 记作 CLEAR/PROGRAMMING/CODING_IDENTIFIER）。
+/// Address/Length 按 A2ML 注释语义用 ulong 收（schema 枚举形态仍按数字 token 自检）。
+/// </summary>
+public sealed record XcpSector(string Name, uint Number, ulong Address, ulong Length,
+    uint ClearIdentifier, uint ProgrammingIdentifier, uint CodingIdentifier,
+    IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
 /// <summary>XCP_ON_CAN（a2l 825-835）。Task 17 填。</summary>
 public sealed record XcpOnCan(string SourceText, IReadOnlyList<XcpMissingField> Missing);

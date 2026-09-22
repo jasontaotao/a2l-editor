@@ -82,6 +82,39 @@ public sealed partial class Asap131Parser
         }
     }
 
+    /// <summary>ulong 值解析（SECTOR_ADDRESS/SECTOR_LENGTH 按 A2ML 注释是 ulong）。</summary>
+    private static ulong ParseXcpUlong(string field, string text, int line)
+    {
+        try
+        {
+            var s = text.TrimStart('+');
+            var hex = s.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+            var value = ulong.Parse(hex ? s.Substring(2) : s,
+                hex ? System.Globalization.NumberStyles.HexNumber : System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture);
+            return value;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            throw new XcpPositionalMismatchException(field, line, $"invalid ulong value '{text}'");
+        }
+    }
+
+    /// <summary>
+    /// 位置项数值 + schema 界限自检：XcpFieldKind.Uchar 的值 > 255 = 值形态不符 →
+    /// 整块降级（T15 给 tagged 侧立了同一口径；T16 补齐位置侧，SECTOR/PAG/PGM 用）。
+    /// </summary>
+    private uint ReadBoundedPositionalUint(string block, int position)
+    {
+        var spec = XcpSchema.Field(block, position);
+        var t = ReadPositional(block, position);
+        var value = ParseXcpUint(spec.Name, t.Text, t.Line);
+        if (spec.Kind == XcpFieldKind.Uchar && value > byte.MaxValue)
+            throw new XcpPositionalMismatchException(spec.Name, t.Line,
+                $"value {value} does not fit uchar (schema: {spec.Name} is Uchar)");
+        return value;
+    }
+
     // ------------------------------------------------------------------
     // 顶层挂载
     // ------------------------------------------------------------------
@@ -519,17 +552,35 @@ public sealed partial class Asap131Parser
     {
         int beginLine = Current.Line, beginCol = Current.Column;
         var missing = new List<XcpMissingField>();
-        ReadPositional("PAG", 1);           // 真机 809
-        ConsumeTaggedTail("PAG");           // FREEZE_SUPPORTED（真机未用）
+        var maxSegments = ReadBoundedPositionalUint("PAG", 1);   // 真机 809
+        var freeze = ReadTaggedWord("FREEZE_SUPPORTED").Length > 0;   // 无值旗标（真机未用）
+        ConsumeTaggedTail("PAG");           // 其余 tagged 项（schema 未配 → 原样消费）
         ExpectBlockEnd("PAG");
-        return new XcpPag(CaptureObjectRaw(beginLine, beginCol), missing);
+        return new XcpPag(maxSegments, freeze, missing, CaptureObjectRaw(beginLine, beginCol));
     }
 
     private XcpPgm ParseXcpPgm()
     {
         int beginLine = Current.Line, beginCol = Current.Column;
         var missing = new List<XcpMissingField>();
-        for (int p = 1; p <= 3; p++) ReadPositional("PGM", p);   // 真机 812-814
+
+        // PGM_MODE（真机 812）：枚举值对 XcpSchema.EnumOf("PGM","PGM_MODE") 自检，
+        // 未知值 → 整块降级（§4.8 不猜），与 DAQ 的 STATIC/DYNAMIC 同一口径。
+        var modeToken = ReadPositional("PGM", 1);
+        var mode = modeToken.Text;
+        if (!XcpSchema.EnumOf("PGM", "PGM_MODE")
+                .Any(e => e.Name.Equals(mode, StringComparison.OrdinalIgnoreCase)))
+            throw new XcpPositionalMismatchException("PGM_MODE", modeToken.Line,
+                $"'{mode}' is not in PGM.PGM_MODE enum table");
+        var maxSectors = ReadBoundedPositionalUint("PGM", 2);    // 真机 813
+        var ctoSpec = XcpSchema.Field("PGM", 3);
+        var ctoToken = ReadPositional("PGM", 3);                 // 真机 814（=0 是生成缺陷，原样保留）
+        var maxCtoPgm = ParseXcpUint(ctoSpec.Name, ctoToken.Text, ctoToken.Line);
+        if (maxCtoPgm > byte.MaxValue)
+            throw new XcpPositionalMismatchException(ctoSpec.Name, ctoToken.Line,
+                $"value {maxCtoPgm} does not fit uchar (schema: {ctoSpec.Name} is Uchar)");
+
+        var sectors = new List<XcpSector>();
         while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
         {
             Consume();
@@ -537,20 +588,32 @@ public sealed partial class Asap131Parser
             if (sub != "SECTOR")
                 throw new XcpPositionalMismatchException(sub, Current.Line,
                     $"unexpected sub-block {sub} in PGM");
-            ParseXcpSector();
+            sectors.Add(ParseXcpSector());
         }
         ConsumeTaggedTail("PGM");           // COMMUNICATION_MODE_SUPPORTED（真机未用）
         ExpectBlockEnd("PGM");
-        return new XcpPgm(CaptureObjectRaw(beginLine, beginCol), missing);
+        return new XcpPgm(mode, maxSectors, maxCtoPgm, sectors, ctoToken.Line,
+            missing, CaptureObjectRaw(beginLine, beginCol));
     }
 
     private XcpSector ParseXcpSector()
     {
         int beginLine = Current.Line, beginCol = Current.Column;
         var missing = new List<XcpMissingField>();
-        for (int p = 1; p <= 7; p++) ReadPositional("SECTOR", p);   // 真机 816-822，全位置
+        var name = ReadPositional("SECTOR", 1).Text;             // 真机 816-822，全位置
+        var number = ReadBoundedPositionalUint("SECTOR", 2);
+        // A2ML 注释：SECTOR_ADDRESS/SECTOR_LENGTH 语义是 ulong——按 ulong 收，
+        // 超出 uint 的合法地址不能在这里降级（值域按 A2ML，不按 schema 枚举形态）。
+        var addrTok = ReadPositional("SECTOR", 3);
+        var address = ParseXcpUlong(XcpSchema.Field("SECTOR", 3).Name, addrTok.Text, addrTok.Line);
+        var lenTok = ReadPositional("SECTOR", 4);
+        var length = ParseXcpUlong(XcpSchema.Field("SECTOR", 4).Name, lenTok.Text, lenTok.Line);
+        var clear = ReadBoundedPositionalUint("SECTOR", 5);
+        var programming = ReadBoundedPositionalUint("SECTOR", 6);
+        var coding = ReadBoundedPositionalUint("SECTOR", 7);
         ExpectBlockEnd("SECTOR");
-        return new XcpSector(CaptureObjectRaw(beginLine, beginCol), missing);
+        return new XcpSector(name, number, address, length, clear, programming, coding,
+            missing, CaptureObjectRaw(beginLine, beginCol));
     }
 
     private XcpOnCan ParseXcpOnCan()

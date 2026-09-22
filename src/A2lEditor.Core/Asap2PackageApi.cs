@@ -14,8 +14,12 @@ public enum CrossCheckKind
     MissingAddress,
 }
 
-/// <summary>跨块检查结果。Lines = 涉及的真机行号（§4.7-a 要求两处都列出来，供人判）。</summary>
-public sealed record ValidationNote(CrossCheckKind Kind, string Message, IReadOnlyList<int> Lines);
+/// <summary>
+/// 跨块检查结果。Lines = 涉及的真机行号（§4.7-a 要求两处都列出来，供人判）。
+/// Severity=T16 加位：§4.7-b 的生成缺陷按 Warning 报（人判后放行），不冒充 Error。
+/// </summary>
+public sealed record ValidationNote(CrossCheckKind Kind, string Message, IReadOnlyList<int> Lines,
+    ErrorSeverity Severity);
 
 /// <summary>
 /// Package facade. New capabilities (IF_DATA read entry, decode chain) hang here;
@@ -50,12 +54,27 @@ public static class Asap2PackageApi
                     $"Byte order conflict: MOD_COMMON (line {modCommonLine}) is MSB_LAST but " +
                     $"PROTOCOL_LAYER (line {pl.ByteOrderLine}) is MSB_FIRST; " +
                     "解码以 MOD_COMMON 为准 (spec §4.7-a)",
-                    new[] { modCommonLine, pl.ByteOrderLine }));
+                    new[] { modCommonLine, pl.ByteOrderLine }, ErrorSeverity.Warning));
             }
         }
 
-        // 后续任务在此追加：MaxCtoPgmZero(T16)、CanIdBeyond29Bits(T17)、
-        // SegmentPageMismatch/... (T18)。
+        // §4.7-b：PGM 的 MAX_CTO_PGM=0 是生成器缺陷（从机 Xcp_Cfg.c 实配 MAX_CTO=8，
+        // 0 不是合法 CTO 尺寸）——A2L 原样保留、只报警提醒，绝不悄悄改成 8。
+        foreach (var module in doc.Modules)
+        {
+            var pgm = module.IfDataXcp?.Pgm;
+            if (pgm is null || pgm.MaxCtoPgm != 0) continue;
+            var pl = module.IfDataXcp!.ProtocolLayer;
+            notes.Add(new ValidationNote(
+                CrossCheckKind.MaxCtoPgmZero,
+                $"MAX_CTO_PGM=0 (line {pgm.MaxCtoPgmLine}) is a generation defect: " +
+                $"the slave is actually configured with MAX_CTO={(pl?.MaxCto?.ToString() ?? "8")} " +
+                "(Xcp_Cfg.c); PGM 帧按 0 字节 CTO 发不出去。A2L 原样保留，不悄悄改值 " +
+                "(spec §4.7-b 生成缺陷)",
+                new[] { pgm.MaxCtoPgmLine }, ErrorSeverity.Warning));
+        }
+
+        // 后续任务在此追加：CanIdBeyond29Bits(T17)、SegmentPageMismatch/... (T18)。
         return notes;
     }
 
