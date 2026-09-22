@@ -1,0 +1,59 @@
+using A2lEditor.Core.Model;
+using A2lEditor.Core.Parsing;
+using A2lEditor.Core.Tests.Samples;
+using FluentAssertions;
+using Xunit;
+
+namespace A2lEditor.Core.Tests.Parsing;
+
+/// 换算类型是词法器关键字（RAT_FUNC/IDENTICAL/TAB_VERB/…），不是标识符。
+/// 旧代码只认标识符 ⇒ 类型/格式/单位/系数全空且不报警（spec §5.1 的实情）。
+public class CompuMethodHeaderTests
+{
+    private const string Forms =
+        "ASAP2_VERSION 1 40\n/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+        "/begin COMPU_METHOD CM_Bool \"Q = V\"\n  RAT_FUNC \"%1.0\" \"-\"\n  COEFFS 0 1 0 0 0 1\n/end COMPU_METHOD\n" +
+        "/begin COMPU_METHOD CM_Id\n  IDENTICAL \"%d\" \"rad\"\n/end COMPU_METHOD\n" +
+        "/begin COMPU_METHOD\n  CM_Tab \"Q = V\"\n  TAB_VERB \"%x\" \"-\"\n/end COMPU_METHOD\n" +
+        "/end MODULE\n/end PROJECT\n";
+
+    [Theory]
+    [InlineData("CM_Bool", "RAT_FUNC", "%1.0", "-")]
+    [InlineData("CM_Id", "IDENTICAL", "%d", "rad")]
+    [InlineData("CM_Tab", "TAB_VERB", "%x", "-")]
+    public void Header_Fills_WhateverTheLineBreaks(string name, string type, string fmt, string unit)
+    {
+        var cm = Asap131Parser.ParseText(Forms).Value!.Modules[0].CompuMethods.Single(c => c.Name == name);
+        cm.ConversionType.Should().Be(type);
+        cm.Format.Should().Be(fmt);
+        cm.Unit.Should().Be(unit);
+    }
+
+    [Fact]
+    public void Coeffs_RatFunc_ReadAllSix()
+    {
+        var cm = Asap131Parser.ParseText(Forms).Value!.Modules[0].CompuMethods.Single(c => c.Name == "CM_Bool");
+        new[] { cm.CoeffA, cm.CoeffB, cm.CoeffC, cm.CoeffD, cm.CoeffE, cm.CoeffF }.Should().Equal(0, 1, 0, 0, 0, 1);
+    }
+
+    [Fact]
+    public void RealSample_AllCompuMethods_HaveRealHeader()
+    {
+        var all = SampleFiles.LoadReal().Modules.SelectMany(m => m.CompuMethods).ToList();
+        all.Should().HaveCount(195);
+        all.Count(c => c.ConversionType == "RAT_FUNC").Should().Be(195,
+            "spec §5.4：本样本 195 个全是 RAT_FUNC + 恒等系数");
+        all.Count(c => c.Format.Length == 0).Should().Be(0);
+        all.Count(c => c.CoeffB != 1.0 || c.CoeffA != 0).Should().Be(0,
+            "恒等 ⇒ Coeffs 必为 0 1 0 0 0 1；全 0 就是 Task 8 之前的病");
+    }
+
+    [Fact]
+    public void BmsModelSample_CompuMethods_AlsoFilled()
+    {
+        var all = A2lDocument.LoadFromFile("samples/BmsModel.a2l")
+            .Modules.SelectMany(m => m.CompuMethods).ToList();
+        all.Should().NotBeEmpty();
+        all.Count(c => string.IsNullOrEmpty(c.ConversionType)).Should().Be(0);
+    }
+}

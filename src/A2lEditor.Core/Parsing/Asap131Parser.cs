@@ -596,22 +596,30 @@ public sealed class Asap131Parser
     private A2lCompuMethod ParseCompuMethod()
     {
         int startLine = Current.Line;
-        var name = Current.Kind == TokenKind.Identifier ? Consume().Text : "<error>";
+        var name = ConsumeWordOrEmpty();
         string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
-        var type = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
+        // 换算类型是关键字（RAT_FUNC/IDENTICAL/TAB_VERB/TAB_INH/TAB_NOINTP）：
+        // Keyword 与 Identifier 都得接受，否则整块头部错位且零警告。
+        var type = ConsumeWordOrEmpty();
         var fmt = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
         var unit = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
+
         var coeffs = new double[6];
-        if (TryConsumeKeyword("COEFFS"))
-            for (int i = 0; i < 6; i++)
+        var body = new StringBuilder();
+        while (!(Current.Kind == TokenKind.Keyword && Current.Text == "/end") &&
+               Current.Kind != TokenKind.Eof)
+        {
+            if (TryConsumeKeyword("COEFFS") || TryConsumeKeyword("COEFFS_LINEAR"))
             {
-                if (Current.Kind == TokenKind.Number &&
-                    double.TryParse(Current.Text, NumberStyles.Float,
-                        CultureInfo.InvariantCulture, out var d))
-                {
-                    coeffs[i] = d; Consume();
-                }
+                int count = 6;   // COEFFS_LINEAR 只有 2 个，见下面按实际 token 数收
+                for (int i = 0; i < count && Current.Kind == TokenKind.Number; i++)
+                    if (double.TryParse(Consume().Text, NumberStyles.Float,
+                            CultureInfo.InvariantCulture, out var d)) coeffs[i] = d;
             }
+            else { body.Append(Current.Text).Append(' '); Consume(); }   // Task 10 收口成 UnsupportedBody
+        }
+        if (Current.Kind == TokenKind.Eof)
+            _errors.Add(Error("Unterminated COMPU_METHOD", ErrorSeverity.Error));
         TryConsumeKeyword("/end");
         return new A2lCompuMethod(name, longId, type, fmt, unit,
             coeffs[0], coeffs[1], coeffs[2], coeffs[3], coeffs[4], coeffs[5],
