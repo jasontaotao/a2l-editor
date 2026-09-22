@@ -62,6 +62,11 @@ public static class Asap2PackageApi
     /// <summary>
     /// MOD_COMMON 块内 BYTE_ORDER 值 token 的真机行号：SourceText 逐行找以 BYTE_ORDER
     /// 开头的行，行偏移 + 块首行号（§4.7-a 要求行号指到 token，不是块首）。
+    /// Fallback 语义：MOD_COMMON 里找不到（或没有）BYTE_ORDER 时返回块首行——这不会
+    /// 误报：解析器对缺 BYTE_ORDER 的 MOD_COMMON 按 ASAP2 缺省取 MSB_LAST（见
+    /// Asap131Parser.ParseModCommonBody 的 byteOrder = A2lByteOrder.MSB_LAST 默认值），
+    /// 所以"MSB_LAST 默认值 + PROTOCOL_LAYER MSB_FIRST"的冲突在语义上仍然成立，
+    /// 只是行号精度从 token 行退到块首行，且提醒里可据此推断 MOD_COMMON 未显式声明。
     /// </summary>
     private static int FindByteOrderTokenLine(A2lEditor.Core.Model.A2lModCommon modCommon)
     {

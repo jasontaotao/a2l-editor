@@ -212,8 +212,15 @@ public sealed partial class Asap131Parser
         // MAX_CTO/MAX_DTO 可缺（§4.8 不猜默认值）。合法缺位的唯一判据：BYTE_ORDER
         // 枚举 token（值都以 BYTE_ORDER_ 开头，A2ML 26-29）提前到位；其他任何形态
         // （错位的标识符等）都按位置项失败降级，绝不静默吞错。
-        uint? maxCto = ReadOptionalPositionalUint(9);
-        uint? maxDto = ReadOptionalPositionalUint(10);
+        uint? maxCto = ReadOptionalPositionalUint(9, missing);
+        uint? maxDto = ReadOptionalPositionalUint(10, missing);
+        // 位置歧义（MINOR-1）：MAX_CTO 位读到数字、MAX_DTO 位却是提前的 BYTE_ORDER
+        // token —— 第三方文件可能把 MAX_DTO 的值错位写成 MAX_CTO。null/值语义保持
+        // 不变，但补一条 Missing 让这种换位至少对人可见（§4.8 读不下去要能指到行）。
+        if (maxCto.HasValue && !maxDto.HasValue)
+            missing.Add(new XcpMissingField("MAX_DTO", Current.Line,
+                "positional ambiguity: number found at MAX_CTO slot but BYTE_ORDER token at " +
+                "MAX_DTO slot — the value may actually belong to MAX_DTO"));
 
         var boToken = ReadPositional("PROTOCOL_LAYER", 11);
         var byteOrder = boToken.Text.ToUpperInvariant() switch
@@ -281,9 +288,11 @@ public sealed partial class Asap131Parser
 
     /// <summary>
     /// PROTOCOL_LAYER 的 MAX_CTO/MAX_DTO（位置 9/10）：数字则读值；BYTE_ORDER 枚举
-    /// 提前到位 = 合法缺位（null，§4.8）；其余形态走严格位置读取（必抛 → 整块降级）。
+    /// 提前到位 = 合法缺位（null，§4.8）——但缺位要留痕：往 missing 里记一条
+    /// "absent" 条目（字段名 + BYTE_ORDER token 行号），第三方文件少了字段时有迹可循；
+    /// 其余形态走严格位置读取（必抛 → 整块降级）。
     /// </summary>
-    private uint? ReadOptionalPositionalUint(int position)
+    private uint? ReadOptionalPositionalUint(int position, List<XcpMissingField> missing)
     {
         var spec = XcpSchema.Field("PROTOCOL_LAYER", position);
         if (Current.Kind == TokenKind.Number)
@@ -293,7 +302,11 @@ public sealed partial class Asap131Parser
         }
         if (Current.Kind is TokenKind.Identifier or TokenKind.Keyword &&
             Current.Text.StartsWith("BYTE_ORDER_", StringComparison.OrdinalIgnoreCase))
+        {
+            missing.Add(new XcpMissingField(spec.Name, Current.Line,
+                "absent (BYTE_ORDER token arrived early)"));
             return null;
+        }
         var bad = ReadPositional("PROTOCOL_LAYER", position);   // 必抛，给出字段名 + 行号
         return ParseXcpUint(spec.Name, bad.Text, bad.Line);
     }
