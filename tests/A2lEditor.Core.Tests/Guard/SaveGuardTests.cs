@@ -36,6 +36,81 @@ public class SaveGuardTests
         diff.Should().Contain(d => d.Contains("FORMAT"));
     }
 
+    /// <summary>
+    /// 模拟"emit 忘了写 MATRIX_DIM"的缺陷实现（fix round 1 回归：edited VAL_BLK 场景）。
+    /// 只删目标对象自己的那一处（/begin CHARACTERISTIC &lt;name&gt; 之后的第一个匹配），
+    /// 不误伤同维度的其它对象——这样唯一差异就落在编辑对象的指纹上，正面证明修复有效。
+    /// </summary>
+    private sealed class DropsMatrixDimEmitter : IA2lEmitter
+    {
+        private readonly A2lCharacteristic _target;
+        private readonly string _pattern;
+
+        public DropsMatrixDimEmitter(A2lCharacteristic target)
+        {
+            _target = target;
+            _pattern = "MATRIX_DIM " + string.Join(" ", target.MatrixDim!);
+        }
+
+        public string EmitToString(A2lDocument d)
+        {
+            var text = new A2lDocumentWriter().EmitToString(d);
+            var marker = "/begin CHARACTERISTIC " + _target.Name + " ";
+            var start = text.IndexOf(marker, StringComparison.Ordinal);
+            var idx = start < 0 ? -1 : text.IndexOf(_pattern, start, StringComparison.Ordinal);
+            return idx < 0 ? text : text.Remove(idx, _pattern.Length);
+        }
+    }
+
+    /// <summary>把首个带 MATRIX_DIM 的 VAL_BLK 切到编辑路径（清 SourceText）。</summary>
+    private static (A2lDocument Doc, A2lCharacteristic Edited, string ModuleName) EditedValBlkDocument()
+    {
+        var doc = SampleFiles.LoadReal();
+        var module = doc.Modules[0];
+        var valBlk = module.Characteristics
+            .First(c => c.Type == "VAL_BLK" && c.MatrixDim is { Length: > 0 });
+        var edited = valBlk with { SourceText = null };   // 编辑路径：SourceText 已清
+        var newModule = module with
+        {
+            Characteristics = module.Characteristics.Select(c => ReferenceEquals(c, valBlk) ? edited : c).ToList(),
+        };
+        var editedDoc = doc with
+        {
+            Modules = new[] { newModule }.Concat(doc.Modules.Skip(1)).ToList(),
+            HasSemanticEdits = true,
+        };
+        return (editedDoc, edited, module.Name);
+    }
+
+    [Fact]
+    public void EditedValBlk_DroppedMatrixDim_IsBlockedAndNamesIt()
+    {
+        // fix round 1 IMPORTANT：edited 记录（SourceText 已清）不进 stale 扫描，
+        // 指纹必须能独自抓住"emit 漏写 MATRIX_DIM"——否则 T9b 的 TotalByteLength 链断。
+        var (editedDoc, editedValBlk, _) = EditedValBlkDocument();
+        SaveGuard.Verify(editedDoc, new DropsMatrixDimEmitter(editedValBlk), out var diff)
+            .Should().BeFalse();
+        diff.Should().Contain(d => d.Contains("MATRIX_DIM"));
+    }
+
+    [Fact]
+    public void EditedValBlk_DroppedMatrixDim_FingerprintAloneCatchesIt()
+    {
+        // 直接证明指纹不等价：编辑副本上把 MatrixDim 抹掉（= emitter 漏写后重解析
+        // 会得到的结果）。修复前 CHARACTERISTIC 指纹段不含 MatrixDim ⇒ 两份相等 ⇒ 守卫瞎。
+        var (editedDoc, _, _) = EditedValBlkDocument();
+        var module = editedDoc.Modules[0];
+        var dropped = module.Characteristics
+            .Select(c => c.SourceText is null ? c with { MatrixDim = null } : c)
+            .ToList();
+        var emittedLike = editedDoc with
+        {
+            Modules = new[] { module with { Characteristics = dropped } }.Concat(editedDoc.Modules.Skip(1)).ToList(),
+        };
+        SaveGuard.Fingerprint(emittedLike).Should().NotBe(SaveGuard.Fingerprint(editedDoc),
+            "CHARACTERISTIC 指纹段必须覆盖 MATRIX_DIM（T9b 解码链的长度来源）");
+    }
+
     [Fact]
     public void LegitimatelyEditedDocument_Saves_IsAllowed()
     {
