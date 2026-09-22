@@ -9,8 +9,8 @@ public enum CrossCheckKind
 {
     ByteOrderConflict,      // §4.7-a: MOD_COMMON vs PROTOCOL_LAYER.BYTE_ORDER
     MaxCtoPgmZero,          // §4.5: PGM 的 MAX_CTO_PGM=0（生成缺陷）
-    CanIdBeyond29Bits,      // §4.7-c: CAN ID 超 29 位
-    SegmentPageMismatch,
+    CanIdBeyond29Bits,      // §4.7-b: CAN ID 超 29 位
+    SegmentPageMismatch,    // §4.7-c: SEGMENT 2 页 vs PAG.MAX_SEGMENTS=1
     MissingAddress,
 }
 
@@ -74,7 +74,39 @@ public static class Asap2PackageApi
                 new[] { pgm.MaxCtoPgmLine }, ErrorSeverity.Warning));
         }
 
-        // 后续任务在此追加：CanIdBeyond29Bits(T17)、SegmentPageMismatch/... (T18)。
+        // §4.7-b：XCP 的 CAN 号超出 29 位标准范围（>0x1FFFFFFF）。从机 CanIf_Lcfg.c
+        // 侧掩码 0xDFFFFFFF ⇒ 真实 29 位号疑似 0x18FFF666（最高位是扩展帧标志）——
+        // 但那是 host 侧的规则、待实测（附录 A）：Core 只原样存 + 报提醒，绝不掩码
+        // 改写。同一块的两个 ID 同根同源（同一生成器写出），合一条 note 一起报，
+        // 人一次判完；Lines 只列越界方向的 token 行。
+        const uint canId29BitMax = 0x1FFF_FFFF;
+        foreach (var module in doc.Modules)
+        {
+            foreach (var onCan in module.IfDataXcp?.OnCan ?? Enumerable.Empty<XcpOnCan>())
+            {
+                var offenders = new List<string>();
+                var lines = new List<int>();
+                if (onCan.MasterCanIdRaw > canId29BitMax)
+                {
+                    offenders.Add($"MASTER 0x{onCan.MasterCanIdRaw:X8} (line {onCan.MasterCanIdLine})");
+                    lines.Add(onCan.MasterCanIdLine);
+                }
+                if (onCan.SlaveCanIdRaw > canId29BitMax)
+                {
+                    offenders.Add($"SLAVE 0x{onCan.SlaveCanIdRaw:X8} (line {onCan.SlaveCanIdLine})");
+                    lines.Add(onCan.SlaveCanIdLine);
+                }
+                if (offenders.Count == 0) continue;
+                notes.Add(new ValidationNote(
+                    CrossCheckKind.CanIdBeyond29Bits,
+                    $"CAN ID beyond 29-bit range: {string.Join(", ", offenders)} > 0x1FFFFFFF; " +
+                    "A2L 原样保留，不掩码不改写——host 侧掩码待定（从机 CanIf_Lcfg.c 用 " +
+                    "0xDFFFFFFF 掩码，最高位疑为扩展帧标志）(spec §4.7-b)",
+                    lines, ErrorSeverity.Warning));
+            }
+        }
+
+        // 后续任务在此追加：SegmentPageMismatch/... (T18)。
         return notes;
     }
 

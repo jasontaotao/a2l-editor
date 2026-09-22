@@ -620,10 +620,90 @@ public sealed partial class Asap131Parser
     {
         int beginLine = Current.Line, beginCol = Current.Column;
         var missing = new List<XcpMissingField>();
-        ReadPositional("XCP_ON_CAN", 1);    // 真机 826
-        ConsumeTaggedTail("XCP_ON_CAN");    // CAN_ID_*/BAUDRATE/…（真机 827-834）
+
+        // CAN_VERSION（真机 826，唯一位置项）
+        var verToken = ReadPositional("XCP_ON_CAN", 1);
+        var canVersion = ParseXcpUint("CAN_VERSION", verToken.Text, verToken.Line);
+
+        // tagged 项（真机 827-834，A2ML CAN_Parameters）：按 tag 名匹配、顺序无关
+        //（第三方文件可能换序），值域/枚举对 XcpSchema 自检——Uchar 超 255 或枚举值
+        // 不在码表 → 整块降级（§4.8 不猜）。CAN_ID_MASTER/SLAVE/BAUDRATE schema 声明
+        // Ulong，uint 放得下真机值；真超 uint.MaxValue 属值形态不符 → 降级不截断。
+        uint? Num(string tag, out int line)
+        {
+            line = 0;
+            if (ReadTaggedWord(tag).Length == 0) return null;
+            if (Current.Kind != TokenKind.Number)
+                throw new XcpPositionalMismatchException(tag, Current.Line,
+                    $"missing numeric value after {tag}");
+            var t = Consume();
+            line = t.Line;
+            var value = ParseXcpUint(tag, t.Text, t.Line);
+            var spec = XcpSchema.TaggedOf("XCP_ON_CAN").FirstOrDefault(s =>
+                s.Name.Equals(tag, StringComparison.OrdinalIgnoreCase));
+            if (spec.Kind == XcpTaggedKind.Uchar && value > byte.MaxValue)
+                throw new XcpPositionalMismatchException(tag, t.Line,
+                    $"value {value} does not fit uchar (schema: {tag} is Uchar)");
+            return value;
+        }
+        string EnumVal(string tag, string enumKey)
+        {
+            if (ReadTaggedWord(tag).Length == 0) return "";
+            var v = ReadOptionalEnum()
+                ?? throw new XcpPositionalMismatchException(tag, Current.Line,
+                    $"missing enum value after {tag}");
+            if (!XcpSchema.EnumOf("XCP_ON_CAN", enumKey)
+                    .Any(e => e.Name.Equals(v, StringComparison.OrdinalIgnoreCase)))
+                throw new XcpPositionalMismatchException(tag, Current.Line,
+                    $"'{v}' is not in {enumKey} enum table");
+            return v;
+        }
+
+        uint? master = null, slave = null, baudrate = null, samplePoint = null, btlCycles = null, sjw = null;
+        int masterLine = 0, slaveLine = 0;
+        string? sampleRate = null, syncEdge = null;
+        bool maxDlc = false;
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        while (Current.Kind is TokenKind.Identifier or TokenKind.Keyword)
+        {
+            var name = Current.Text.ToUpperInvariant();
+            switch (name)
+            {
+                case "CAN_ID_MASTER":   master = Num("CAN_ID_MASTER", out masterLine); break;
+                case "CAN_ID_SLAVE":    slave = Num("CAN_ID_SLAVE", out slaveLine); break;
+                case "BAUDRATE":        baudrate = Num("BAUDRATE", out _); break;
+                case "SAMPLE_POINT":    samplePoint = Num("SAMPLE_POINT", out _); break;
+                case "SAMPLE_RATE":     sampleRate = EnumVal("SAMPLE_RATE", "SAMPLE_RATE"); break;
+                case "BTL_CYCLES":      btlCycles = Num("BTL_CYCLES", out _); break;
+                case "SJW":             sjw = Num("SJW", out _); break;
+                case "SYNC_EDGE":       syncEdge = EnumVal("SYNC_EDGE", "SYNC_EDGE"); break;
+                case "MAX_DLC_REQUIRED": ReadTaggedWord("MAX_DLC_REQUIRED"); maxDlc = true; break;
+                default:
+                    // 未知 identifier（/end 或 CAN_ID_BROADCAST 等）→ 交 tagged 尾处理
+                    goto flush;
+            }
+            seen.Add(name);
+        }
+    flush:
+        ConsumeTaggedTail("XCP_ON_CAN");    // CAN_ID_BROADCAST/DAQ_LIST_CAN_ID 等（真机未用）
         ExpectBlockEnd("XCP_ON_CAN");
-        return new XcpOnCan(CaptureObjectRaw(beginLine, beginCol), missing);
+
+        // 非 flag 的已知 tag 缺席要留痕（§4.8 有迹可循，DAQ_LIST Absent 同口径）；
+        // MAX_DLC_REQUIRED 是 flag，缺席合法 → 不进 Missing（FREEZE_SUPPORTED 先例）。
+        void Absent(string tag)
+        {
+            if (!seen.Contains(tag))
+                missing.Add(new XcpMissingField(tag, Current.Line,
+                    $"absent (no {tag} tagged item in XCP_ON_CAN)"));
+        }
+        Absent("CAN_ID_MASTER"); Absent("CAN_ID_SLAVE"); Absent("BAUDRATE");
+        Absent("SAMPLE_POINT"); Absent("SAMPLE_RATE"); Absent("BTL_CYCLES");
+        Absent("SJW"); Absent("SYNC_EDGE");
+
+        return new XcpOnCan(canVersion, master ?? 0, slave ?? 0, baudrate ?? 0,
+            samplePoint, sampleRate ?? "", btlCycles, sjw, syncEdge ?? "", maxDlc,
+            masterLine, slaveLine, missing, CaptureObjectRaw(beginLine, beginCol));
     }
 
     private XcpSegment ParseXcpSegment()

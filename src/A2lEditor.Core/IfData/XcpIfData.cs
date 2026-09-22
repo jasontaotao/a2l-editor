@@ -110,8 +110,21 @@ public sealed record XcpSector(string Name, uint Number, ulong Address, ulong Le
     uint ClearIdentifier, uint ProgrammingIdentifier, uint CodingIdentifier,
     IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
-/// <summary>XCP_ON_CAN（a2l 825-835）。Task 17 填。</summary>
-public sealed record XcpOnCan(string SourceText, IReadOnlyList<XcpMissingField> Missing);
+/// <summary>
+/// XCP_ON_CAN（a2l 825-835，A2ML CAN_Parameters）：1 位置项（CAN_VERSION）+ tagged 项。
+/// MasterCanIdRaw/SlaveCanIdRaw 硬规矩（spec §4.7-b）：**原样存**，0x98FFF666 这类
+/// 超 29 位的值不掩码、不改写、不换进制——掩码规则归 host 侧，Core 只在
+/// CollectCrossChecks 报提醒级 note（CanIdBeyond29Bits）。Master/SlaveCanIdLine 是
+/// CAN_ID_* 值 token 的真机行号（§4.7-b 报警 Lines 与 T14 ByteOrderLine 同口径）。
+/// SampleRate/SyncEdge 空 = tag 缺席（留痕在 Missing，DAQ_LIST.Direction 同口径）；
+/// MAX_DLC_REQUIRED 是 flag，缺席合法（false，不进 Missing，FREEZE_SUPPORTED 先例）。
+/// </summary>
+public sealed record XcpOnCan(
+    uint CanVersion, uint MasterCanIdRaw, uint SlaveCanIdRaw,
+    uint Baudrate, uint? SamplePoint, string SampleRate, uint? BtlCycles, uint? Sjw,
+    string SyncEdge, bool MaxDlcRequired,
+    int MasterCanIdLine, int SlaveCanIdLine,
+    IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
 /// <summary>SEGMENT（a2l 845-849，真机在 MEMORY_SEGMENT 内嵌 IF_DATA 里）。Task 18 填。</summary>
 public sealed record XcpSegment(string SourceText, IReadOnlyList<XcpMissingField> Missing);
