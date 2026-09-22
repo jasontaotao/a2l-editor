@@ -5,8 +5,17 @@ using A2lEditor.Core.Model;
 
 namespace A2lEditor.Core.Serialization;
 
-public sealed class A2lDocumentWriter
+public sealed class A2lDocumentWriter : IA2lEmitter
 {
+    // S1-T12: SaveGuard 的参数化 emit 口子——正式写盘用的就是 A2lDocumentWriter 本体，
+    // 测试里换一个"故意漏写属性"的实现即可让守卫红。
+    public string EmitToString(A2lDocument doc)
+    {
+        using var sw = new StringWriter();
+        WriteToString(doc, sw);
+        return sw.ToString();
+    }
+
     public void WriteToFile(A2lDocument doc, string path)
     {
         // v0.21 B5: 按源文件编码写回（标准编码可解析时）。CodePages-only
@@ -252,7 +261,7 @@ public sealed class A2lDocumentWriter
         {
             sw.Write(" ECU_ADDRESS ");
             if (!string.IsNullOrEmpty(m.EcuAddressText)) sw.Write(m.EcuAddressText);
-            else { sw.Write("0x"); sw.Write(m.EcuAddress.ToString("X")); }
+            else if (m.EcuAddress is { } measAddr) { sw.Write("0x"); sw.Write(measAddr.ToString("X")); }
         }
         // S1-T11b: 强类型属性 emit 顺序固定（brief Step 4）——
         // 位置参数 → ECU_ADDRESS → EXTENDED_LIMITS → FORMAT → READONLY → BodyTail。
@@ -286,7 +295,7 @@ public sealed class A2lDocumentWriter
         if (!string.IsNullOrEmpty(c.RecordLayout)) sw.Write(c.RecordLayout);
         sw.Write(' ');
         if (!string.IsNullOrEmpty(c.EcuAddressText)) sw.Write(c.EcuAddressText);
-        else if (c.EcuAddress != 0) sw.Write(c.EcuAddress.ToString("X"));
+        else if (c.EcuAddress is { } charAddr) sw.Write(charAddr.ToString("X"));
         sw.Write(' ');
         sw.Write(c.LowerLimit);
         sw.Write(' ');
@@ -337,13 +346,13 @@ public sealed class A2lDocumentWriter
         if (!string.IsNullOrEmpty(a.RecordLayout)) sw.Write(a.RecordLayout);
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.EcuAddressText)) sw.Write(a.EcuAddressText);
-        else if (a.EcuAddress != 0) sw.Write(a.EcuAddress.ToString("X"));
+        else if (a.EcuAddress is { } addr) sw.Write(addr.ToString("X"));
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.InputQuantity)) sw.Write(a.InputQuantity);
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.CompuMethod)) sw.Write(a.CompuMethod);
         sw.Write(' ');
-        sw.Write(a.NumberOfAxisPts);
+        if (a.NumberOfAxisPts is { } axisPointCount) sw.Write(axisPointCount);
         sw.Write(' ');
         sw.Write(a.LowerLimit);
         sw.Write(' ');
@@ -372,13 +381,13 @@ public sealed class A2lDocumentWriter
         if (!string.IsNullOrEmpty(a.RecordLayout)) sw.Write(a.RecordLayout);
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.EcuAddressText)) sw.Write(a.EcuAddressText);
-        else if (a.EcuAddress != 0) sw.Write(a.EcuAddress.ToString("X"));
+        else if (a.EcuAddress is { } addr) sw.Write(addr.ToString("X"));
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.InputQuantity)) sw.Write(a.InputQuantity);
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.CompuMethod)) sw.Write(a.CompuMethod);
         sw.Write(' ');
-        sw.Write(a.MaxAxisPoints);
+        if (a.MaxAxisPoints is { } maxAxisPoints) sw.Write(maxAxisPoints);
         sw.Write(' ');
         sw.Write(a.LowerLimit);
         sw.Write(' ');
@@ -526,7 +535,7 @@ public sealed class A2lDocumentWriter
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.Conversion)) sw.Write(a.Conversion);
         sw.Write(' ');
-        sw.Write(a.MaxNumberOfAxisPoints);
+        if (a.MaxNumberOfAxisPoints is { } maxAxis) sw.Write(maxAxis);
         sw.Write(' ');
         sw.Write(a.LowerLimit);
         sw.Write(' ');

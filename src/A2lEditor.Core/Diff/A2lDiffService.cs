@@ -538,7 +538,7 @@ public sealed class A2lDiffService : IA2lDiffService
         AddIfChanged(c, "Attribute", left.Attribute, right.Attribute);
         AddIfChanged(c, "InputQuantity", left.InputQuantity, right.InputQuantity);
         AddIfChanged(c, "Conversion", left.Conversion, right.Conversion);
-        AddIfChangedInt(c, "MaxNumberOfAxisPoints", (int)left.MaxNumberOfAxisPoints, (int)right.MaxNumberOfAxisPoints);
+        AddIfChanged(c, "MaxNumberOfAxisPoints", Num(left.MaxNumberOfAxisPoints), Num(right.MaxNumberOfAxisPoints));
         AddIfChanged(c, "LowerLimit", left.LowerLimit, right.LowerLimit);
         AddIfChanged(c, "UpperLimit", left.UpperLimit, right.UpperLimit);
         return c;
@@ -630,6 +630,25 @@ public sealed class A2lDiffService : IA2lDiffService
         if (left != right)
             changes.Add(new FieldChange(name, $"0x{left:X}", $"0x{right:X}"));
     }
+
+    // S1-T12: 位置项可空化（§4.8）后的对比重载——null 显示为空串，不冒充 0。
+    private static void AddIfChangedHex(List<FieldChange> changes, string name, ulong? left, ulong? right)
+    {
+        if (!Nullable.Equals(left, right))
+            changes.Add(new FieldChange(name, Hex(left), Hex(right)));
+    }
+
+    private static void AddIfChangedInt(List<FieldChange> changes, string name, int? left, int? right)
+    {
+        if (!Nullable.Equals(left, right))
+            changes.Add(new FieldChange(name, Num(left), Num(right)));
+    }
+
+    private static string Hex(ulong? value) => value is { } v ? $"0x{v:X}" : "";
+
+    private static string Num(ulong? value) => value is { } v ? v.ToString(CultureInfo.InvariantCulture) : "";
+
+    private static string Num(int? value) => value is { } v ? v.ToString(CultureInfo.InvariantCulture) : "";
 
     private static void AddIfChangedInt(List<FieldChange> changes, string name, int left, int right)
     {

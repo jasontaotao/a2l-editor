@@ -112,8 +112,18 @@ public sealed class Asap131Parser
                 continue;
             }
             tail.Add(TailText(Consume()));
+            // S1-T12 ledger：尾巴超过合理规模 ⇒ 很可能是 /end 边界错位（畸形输入）。
+            // 只提醒不截断——原样保真优先（§8.3），但要让操作者知道解析已不可信。
+            if (tail.Count == UnmodeledTailSanityLimit)
+                _errors.Add(Error(
+                    $"Unmodeled tail exceeded {UnmodeledTailSanityLimit} tokens — possible malformed /end boundary shift",
+                    ErrorSeverity.Warning));
         }
     }
+
+    // S1-T12 ledger：未建模尾巴的规模警戒线。真机尾巴（标志/FORMAT 等）都在个位数，
+    // 畸形 /end 错位会让尾巴吞掉半份文件——到线即报，宁可误报也不静默。
+    private const int UnmodeledTailSanityLimit = 64;
 
     public static ParseResult<A2lDocument> ParseText(string text)
     {
@@ -592,13 +602,19 @@ public sealed class Asap131Parser
         // 两种顺序都可能出现在野外，靠"是不是数值"分派，不靠位置硬吃。
         // 地址允许纯 hex 无 0x 前缀（如 F000）——词法器会识别为 Identifier，
         // 与 ParseMeasurement 的 v0.21 B2 修复同源。
-        ulong addr = 0;
+        // S1-T12（§4.8）：位置项读不到就留空（null）+ 警告，不拿 0 凑数。
+        ulong? addr = null;
         string? addrText = null;
         if (Current.Kind == TokenKind.Number ||
             (Current.Kind == TokenKind.Identifier && IsAllHexDigits(Current.Text)))
         {
             (addr, addrText) = ParseEcuAddress(Current.Text);
             Consume();
+        }
+        else
+        {
+            _errors.Add(Error($"CHARACTERISTIC '{name}': ECU_ADDRESS missing, left empty (no zero-fill)",
+                ErrorSeverity.Warning));
         }
         var recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
 
@@ -649,13 +665,19 @@ public sealed class Asap131Parser
         //   EcuAddress InputQuantity RecordLayout [MaxDiff] CompuMethod NumberOfAxisPts Lower Upper
         // 模型声明序是 RecordLayout EcuAddress InputQuantity ...——书写序由解析器翻译。
         // 与 ParseCharacteristic 同形：地址靠"是不是数值"分派；无前缀纯 hex 同样接受。
-        ulong addr = 0;
+        // S1-T12（§4.8）：位置项读不到就留空（null）+ 警告，不拿 0 凑数。
+        ulong? addr = null;
         string? addrText = null;
         if (Current.Kind == TokenKind.Number ||
             (Current.Kind == TokenKind.Identifier && IsAllHexDigits(Current.Text)))
         {
             (addr, addrText) = ParseEcuAddress(Current.Text);
             Consume();
+        }
+        else
+        {
+            _errors.Add(Error($"AXIS_PTS '{name}': ECU_ADDRESS missing, left empty (no zero-fill)",
+                ErrorSeverity.Warning));
         }
         var inputQty = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         var recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
@@ -666,9 +688,20 @@ public sealed class Asap131Parser
         if (Current.Kind == TokenKind.Number && Peek(1).Kind == TokenKind.Identifier)
             Consume();
         var compuMethod = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
-        int n = 0;
-        if (Current.Kind == TokenKind.Number) int.TryParse(Current.Text, out n);
-        if (Current.Kind == TokenKind.Number) Consume();
+        // S1-T12（§4.8）：点数缺失/溢出时留空（null）+ 警告，不拿 0 凑数。
+        int? n = null;
+        if (Current.Kind == TokenKind.Number)
+        {
+            if (int.TryParse(Current.Text, out var parsed)) n = parsed;
+            else _errors.Add(Error($"AXIS_PTS '{name}': NUMBER_OF_AXIS_POINTS malformed, left empty (no zero-fill)",
+                ErrorSeverity.Warning));
+            Consume();
+        }
+        else
+        {
+            _errors.Add(Error($"AXIS_PTS '{name}': NUMBER_OF_AXIS_POINTS missing, left empty (no zero-fill)",
+                ErrorSeverity.Warning));
+        }
         var lo = ParseNumber();
         var hi = ParseNumber();
         // S1-T11b: 普查实测 AXIS_PTS 上 FORMAT/EXTENDED_LIMITS 各 49 处，建强类型；
@@ -695,7 +728,8 @@ public sealed class Asap131Parser
         string name = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         string longId = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
         string recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
-        ulong ecuAddress = 0;
+        // S1-T12（§4.8）：位置项读不到就留空（null）+ 警告，不拿 0 凑数。
+        ulong? ecuAddress = null;
         string? ecuAddressText = null;
         if (Current.Kind == TokenKind.Number)
         {
@@ -703,10 +737,26 @@ public sealed class Asap131Parser
             (ecuAddress, ecuAddressText) = ParseEcuAddress(Current.Text);
             Consume();
         }
+        else
+        {
+            _errors.Add(Error($"AXIS_PTS_X '{name}': ECU_ADDRESS missing, left empty (no zero-fill)",
+                ErrorSeverity.Warning));
+        }
         string inputQty = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         string compuMethod = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
-        int maxAxis = 0;
-        if (Current.Kind == TokenKind.Number) int.TryParse(Consume().Text, out maxAxis);
+        // S1-T12（§4.8）：点数缺失/溢出时留空（null）+ 警告，不拿 0 凑数。
+        int? maxAxis = null;
+        if (Current.Kind == TokenKind.Number)
+        {
+            if (int.TryParse(Consume().Text, out var parsed)) maxAxis = parsed;
+            else _errors.Add(Error($"AXIS_PTS_X '{name}': MAX_AXIS_POINTS malformed, left empty (no zero-fill)",
+                ErrorSeverity.Warning));
+        }
+        else
+        {
+            _errors.Add(Error($"AXIS_PTS_X '{name}': MAX_AXIS_POINTS missing, left empty (no zero-fill)",
+                ErrorSeverity.Warning));
+        }
         string lower = ParseNumber();
         string upper = ParseNumber();
         TryConsumeKeyword("/end");
@@ -930,10 +980,16 @@ public sealed class Asap131Parser
         };
         string inputQty = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         string conversion = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
-        ulong maxAxis = 0;
+        // S1-T12（§4.8）：截断/畸形块 ⇒ null + 警告，绝不伪造 0（DefaultFallbackGuard）。
+        ulong? maxAxis = null;
         if (Current.Kind == TokenKind.Number && ulong.TryParse(Consume().Text, out var n))
         {
             maxAxis = n;
+        }
+        else
+        {
+            _errors.Add(Error($"AXIS_DESCR '{attribute}': MAX_AXIS_POINTS missing or malformed, left empty (no zero-fill)",
+                ErrorSeverity.Warning));
         }
         string lower = ParseNumber();
         string upper = ParseNumber();
@@ -1079,7 +1135,9 @@ public sealed class Asap131Parser
             if (IsTailKeyword("CAL_ACCESS"))
             {
                 Consume();
-                if (Current.Kind is TokenKind.Identifier or TokenKind.Keyword)
+                // S1-T12 ledger：kind 槽加边界守卫——畸形 `CAL_ACCESS /end` 不得吞掉 /end。
+                if (Current.Kind is TokenKind.Identifier or TokenKind.Keyword &&
+                    !IsObjectAttrBoundary())
                     tail.CalKind = Consume().Text;
                 while (Current.Kind is TokenKind.Identifier or TokenKind.Keyword &&
                        !IsObjectAttrBoundary())
@@ -1178,7 +1236,9 @@ public sealed class Asap131Parser
                     case "CAL_ACCESS" when Current.Kind is TokenKind.Identifier or TokenKind.Keyword:
                         // 旗标语义本轮不解释，原样收下（§4.8：读不到就留空，不猜）。
                         Consume();
-                        if (Current.Kind is TokenKind.Identifier or TokenKind.Keyword)
+                        // S1-T12 ledger：kind 槽加边界守卫——畸形 `CAL_ACCESS /end` 不得吞掉 /end。
+                        if (Current.Kind is TokenKind.Identifier or TokenKind.Keyword &&
+                            !IsObjectAttrBoundary())
                             a.CalKind = Consume().Text;
                         while (Current.Kind is TokenKind.Identifier or TokenKind.Keyword &&
                                !IsObjectAttrBoundary())

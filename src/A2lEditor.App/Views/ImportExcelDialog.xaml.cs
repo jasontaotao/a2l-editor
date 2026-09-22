@@ -165,7 +165,7 @@ public partial class ImportExcelDialog : Window
             w.WriteLine();
             w.WriteLine("[CHARACTERISTICS]");
             foreach (var c in module.Characteristics)
-                w.WriteLine($"  {c.Name}  ECUA=0x{c.EcuAddress:X}");
+                w.WriteLine(c.EcuAddress is { } charAddr ? $"  {c.Name}  ECUA=0x{charAddr:X}" : $"  {c.Name}  ECUA=");
         }
 
         if (module.CompuMethods.Count > 0)

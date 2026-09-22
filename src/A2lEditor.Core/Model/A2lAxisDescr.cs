@@ -14,7 +14,8 @@ public sealed record A2lAxisDescr(
     string Attribute,
     string InputQuantity,
     string Conversion,
-    ulong MaxNumberOfAxisPoints,
+    // S1-T12（§4.8）：畸形输入缺失时为 null（不拿 0 凑数），并伴随解析警告。
+    ulong? MaxNumberOfAxisPoints,
     string LowerLimit,
     string UpperLimit,
     LineRange SourceLines,

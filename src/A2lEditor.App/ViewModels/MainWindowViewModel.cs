@@ -70,6 +70,15 @@ public partial class MainWindowViewModel : ObservableObject
                 "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
+        // S1-T12（spec §9 唯一严重性升级）：存盘前拦截——emit→重解析指纹比对
+        // 不等价就不写盘（宁可误报也不许静默改坏用户文件），差异行进错误窗。
+        if (!SaveGuard.Verify(result.Value, out var saveGuardDiff))
+        {
+            _dialog.ShowError("Cannot save",
+                "SaveGuard refused to write: emitted output does not match the model.\n" +
+                string.Join("\n", saveGuardDiff));
+            return;
+        }
         // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框
         try
         {
@@ -149,6 +158,15 @@ public partial class MainWindowViewModel : ObservableObject
         {
             _dialog.ShowError("Cannot save",
                 "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
+            return;
+        }
+        // S1-T12（spec §9 唯一严重性升级）：存盘前拦截——emit→重解析指纹比对
+        // 不等价就不写盘（宁可误报也不许静默改坏用户文件），差异行进错误窗。
+        if (!SaveGuard.Verify(result.Value, out var saveGuardDiff))
+        {
+            _dialog.ShowError("Cannot save",
+                "SaveGuard refused to write: emitted output does not match the model.\n" +
+                string.Join("\n", saveGuardDiff));
             return;
         }
         // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框

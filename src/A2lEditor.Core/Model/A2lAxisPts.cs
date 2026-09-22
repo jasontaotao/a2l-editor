@@ -10,10 +10,12 @@ public sealed record A2lAxisPts(
     string Name,
     string LongIdentifier,
     string RecordLayout,
-    ulong EcuAddress,
+    // S1-T12（§4.8）：位置项缺失时为 null（不拿 0 凑数），并伴随解析警告。
+    ulong? EcuAddress,
     string InputQuantity,
     string CompuMethod,
-    int NumberOfAxisPts,
+    // S1-T12（§4.8）：位置项缺失时为 null（不拿 0 凑数），并伴随解析警告。
+    int? NumberOfAxisPts,
     string LowerLimit,
     string UpperLimit,
     LineRange SourceLines,

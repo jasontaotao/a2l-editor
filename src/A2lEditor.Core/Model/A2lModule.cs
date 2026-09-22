@@ -20,6 +20,8 @@ public sealed record A2lModule(
     IReadOnlyList<A2lUnknownBlock>? UnknownBlocks = null,
     IReadOnlyList<A2lMemorySegment>? MemorySegments = null,
     string? SourceText = null,
+    // S1-T12 裁定（T11 ledger）：reserved——解析器从不填充（MODULE 是容器，未建模
+    // 尾巴由子对象各自的 BodyTail 承担）；保留给序列化往返与未来用途。
     string? BodyTail = null)
 {
     /// <summary>解析器未建模、按源文逐字保留的块（v0.21 B1）。恒非空。</summary>

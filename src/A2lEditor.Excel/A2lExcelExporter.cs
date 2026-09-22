@@ -71,7 +71,7 @@ public sealed class A2lExcelExporter
                 ws.Cell(row, 5).Value = c.Conversion ?? "";
                 ws.Cell(row, 6).Value = c.LowerLimit;
                 ws.Cell(row, 7).Value = c.UpperLimit;
-                ws.Cell(row, 8).Value = $"0x{c.EcuAddress:X}";
+                ws.Cell(row, 8).Value = c.EcuAddress is { } charAddr ? $"0x{charAddr:X}" : "";
                 ws.Cell(row, 9).Value = "";
                 ws.Cell(row, 10).Value = "";
                 row++;

@@ -51,8 +51,10 @@ public class PublicSurfaceGuardTests
         // Highlighting (3) — App 上色
         "A2lEditor.Core.Highlighting.TokenClassifier", "A2lEditor.Core.Highlighting.TokenSpan",
         "A2lEditor.Core.Highlighting.TokenCategory",
-        // Serialization (1)
+        // Serialization (3) — SaveGuard 是 spec §9 的存盘前拦截口
         "A2lEditor.Core.Serialization.A2lDocumentWriter",
+        "A2lEditor.Core.Serialization.IA2lEmitter",
+        "A2lEditor.Core.Serialization.SaveGuard",
         // Diff (7)
         "A2lEditor.Core.Diff.IA2lDiffService", "A2lEditor.Core.Diff.A2lDiffService",
         "A2lEditor.Core.Diff.A2lDiffReport", "A2lEditor.Core.Diff.ModuleDiff",
@@ -89,6 +91,7 @@ public class PublicSurfaceGuardTests
     {
         // N = 51：spec §12 步 1b 要求把实测数记为 N 并加守卫。
         // 任何增减都必须同步改名单 + 本常量 + spec §3，缺一即红。
-        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(51);
+        // 51 → 53（S1-T12）：SaveGuard + IA2lEmitter（brief Step 4 点名的公开类型）。
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(53);
     }
 }
