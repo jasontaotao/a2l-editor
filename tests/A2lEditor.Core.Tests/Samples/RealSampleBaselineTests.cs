@@ -25,7 +25,9 @@ public class RealSampleBaselineTests
         doc.TotalCharacteristicCount.Should().Be(1377);
         doc.Modules.Sum(m => m.CompuMethods.Count).Should().Be(195);
         doc.Modules.Sum(m => m.RecordLayouts.Count).Should().Be(69);
-        doc.Modules.Sum(m => m.AxisDescr.Count).Should().Be(112);
+        // S1-T9b: 112 个 AXIS_DESCR 全部内嵌进所属 CHARACTERISTIC（见
+        // AxisMatrixDimensionTests.Census_AxisAndMatrixShapes），模块级归零。
+        doc.Modules.Sum(m => m.AxisDescr.Count).Should().Be(0);
         doc.Modules.Sum(m => m.AxisPts.Count).Should().Be(49);
     }
 

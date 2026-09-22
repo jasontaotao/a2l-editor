@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using A2lEditor.Core.Model;
+using A2lEditor.Core.Serialization;
 
 namespace A2lEditor.Core.Parsing;
 
@@ -527,9 +528,21 @@ public sealed class Asap131Parser
             conversion = Consume().Text;
         var lo = ParseNumber();
         var hi = ParseNumber();
+
+        // S1-T9b: 位置参数读完不提前返回——EXTENDED_LIMITS/MATRIX_DIM/FORMAT 与
+        // /begin AXIS_DESCR 子块都归属本对象。旧实现读完上下限就
+        // TryConsumeKeyword("/end") 返回，子块被 MODULE 主循环接走挂到
+        // module.AxisDescr，对象与轴的对应关系一声不响地丢失。
+        var tail = new CharacteristicTail();
+        ConsumeCharacteristicTail(tail);
         TryConsumeKeyword("/end");
+        ConsumeBlockName("CHARACTERISTIC");
         return new A2lCharacteristic(name, longId, type, recordLayout, addr, lo, hi,
-            maxDiff, conversion, new LineRange(startLine, Current.Line), addrText);
+            maxDiff, conversion, new LineRange(startLine, Current.Line), addrText,
+            tail.AxisDescrs,
+            tail.MatrixDim.Count > 0 ? tail.MatrixDim.ToArray() : null,
+            tail.Format,
+            tail.BodyTail.Count > 0 ? tail.BodyTail : null);
     }
 
     private A2lAxisPts ParseAxisPts()
@@ -777,7 +790,15 @@ public sealed class Asap131Parser
     private A2lAxisDescr ParseAxisDescr()
     {
         int startLine = Current.Line;
-        string attribute = Current.Kind == TokenKind.StringLiteral ? Consume().Text : "";
+        // S1-T9b: 真机 attribute 是 COM_AXIS 这类词（不在 lexer 关键字表 →
+        // Identifier）。旧实现只认 StringLiteral，一旦泄漏到模块级就是字段
+        // 整体错位；两种形态都接受，模块级解析路径同样受益。
+        string attribute = Current.Kind switch
+        {
+            TokenKind.StringLiteral => Consume().Text,
+            TokenKind.Identifier => Consume().Text,
+            _ => ""
+        };
         string inputQty = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         string conversion = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         ulong maxAxis = 0;
@@ -787,9 +808,163 @@ public sealed class Asap131Parser
         }
         string lower = ParseNumber();
         string upper = ParseNumber();
+
+        // 六个位置参数之后读到 /end 为止。只认 EXTENDED_LIMITS（上下限槽位，
+        // 本轮不建强类型，token 进尾巴）、DEPOSIT <词>、FORMAT "<串>"、
+        // AXIS_PTS_REF <标识符>；/begin 子块（VERIFY_TABLE/IF_DATA/AXIS_PTS_X）
+        // 原样捕获进尾巴 + 提醒；其余 token 进尾巴，绝不静默吃。
+        string? deposit = null, axisPtsRef = null, format = null;
+        var tail = new List<string>();
+        while (true)
+        {
+            if (Current.Kind == TokenKind.Eof)
+            {
+                _errors.Add(Error("Unexpected EOF inside AXIS_DESCR", ErrorSeverity.Fatal));
+                break;
+            }
+            if (Current.Kind == TokenKind.Keyword && Current.Text == "/end")
+                break;
+            if (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
+            {
+                int beginLine = Current.Line, beginCol = Current.Column;
+                Consume();
+                var sub = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
+                    ? Consume().Text : "?";
+                _errors.Add(Error($"Unknown block {sub}, preserved verbatim (inside AXIS_DESCR)",
+                    ErrorSeverity.Warning));
+                SkipToMatchingEnd();
+                tail.Add(CaptureRawBlock(sub, beginLine, beginCol).RawText);
+                continue;
+            }
+            if (IsTailKeyword("EXTENDED_LIMITS"))
+            {
+                Consume();
+                tail.Add("EXTENDED_LIMITS");
+                tail.Add(ParseNumber());
+                tail.Add(ParseNumber());
+                continue;
+            }
+            if (IsTailKeyword("DEPOSIT"))
+            {
+                Consume();
+                if (Current.Kind is TokenKind.Identifier or TokenKind.StringLiteral)
+                    deposit = Consume().Text;
+                continue;
+            }
+            if (IsTailKeyword("FORMAT"))
+            {
+                Consume();
+                if (Current.Kind == TokenKind.StringLiteral)
+                    format = Consume().Text;
+                continue;
+            }
+            if (IsTailKeyword("AXIS_PTS_REF"))
+            {
+                Consume();
+                if (Current.Kind is TokenKind.Identifier or TokenKind.StringLiteral)
+                    axisPtsRef = Consume().Text;
+                continue;
+            }
+            tail.Add(TailText(Consume()));
+        }
         TryConsumeKeyword("/end");
+        ConsumeBlockName("AXIS_DESCR");
         return new A2lAxisDescr(attribute, inputQty, conversion, maxAxis, lower, upper,
-            new LineRange(startLine, Current.Line));
+            new LineRange(startLine, Current.Line), deposit, axisPtsRef, format,
+            tail.Count > 0 ? tail : null);
+    }
+
+    // S1-T9b: CHARACTERISTIC 位置参数之后的循环——直到 /end 才返回。
+    // MATRIX_DIM <n> [<m> [<k>]] 是 VAL_BLK 元素数的唯一来源；FORMAT "<串>"
+    // 是对象级显示格式（Task 11b 的属性口子，先保证不被吃丢）；
+    // /begin AXIS_DESCR 归属本对象；未知子块（IF_DATA 等）原样捕获进尾巴 +
+    // 提醒；其余 token 进尾巴，绝不静默吃。Task 11b 往本方法追加
+    // EXTENDED_LIMITS / READONLY / CAL_ACCESS 三个强类型 case。
+    private void ConsumeCharacteristicTail(CharacteristicTail tail)
+    {
+        while (true)
+        {
+            if (Current.Kind == TokenKind.Eof)
+            {
+                _errors.Add(Error("Unexpected EOF inside CHARACTERISTIC", ErrorSeverity.Fatal));
+                return;
+            }
+            if (Current.Kind == TokenKind.Keyword && Current.Text == "/end")
+                return;
+
+            if (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
+            {
+                int beginLine = Current.Line, beginCol = Current.Column;
+                Consume();
+                var blockName = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
+                    ? Consume().Text
+                    : "?";
+                if (blockName.Equals("AXIS_DESCR", StringComparison.OrdinalIgnoreCase))
+                {
+                    tail.AxisDescrs.Add(ParseAxisDescr());
+                }
+                else
+                {
+                    _errors.Add(Error($"Unknown block {blockName}, preserved verbatim (inside CHARACTERISTIC)",
+                        ErrorSeverity.Warning));
+                    SkipToMatchingEnd();
+                    tail.BodyTail.Add(CaptureRawBlock(blockName, beginLine, beginCol).RawText);
+                }
+                continue;
+            }
+
+            if (IsTailKeyword("MATRIX_DIM"))
+            {
+                Consume();
+                while (Current.Kind == TokenKind.Number && tail.MatrixDim.Count < 3 &&
+                       uint.TryParse(Current.Text, NumberStyles.Integer,
+                           CultureInfo.InvariantCulture, out var dim))
+                {
+                    tail.MatrixDim.Add(dim);
+                    Consume();
+                }
+                continue;
+            }
+            if (IsTailKeyword("FORMAT"))
+            {
+                Consume();
+                if (Current.Kind == TokenKind.StringLiteral)
+                    tail.Format = Consume().Text;
+                continue;
+            }
+
+            tail.BodyTail.Add(TailText(Consume()));
+        }
+    }
+
+    // 尾巴里的 token 原样保文本；字符串重新加引号（lexer 已去引号并反转义，
+    // 写回时用同一套 escaper，保证语义 emit 路径不失真）。
+    private static string TailText(Token token) => token.Kind == TokenKind.StringLiteral
+        ? "\"" + StringLiteralEscaper.Escape(token.Text) + "\""
+        : token.Text;
+
+    // MATRIX_DIM/FORMAT 这类属性词不在 lexer 关键字表，真机上是 Identifier；
+    // Keyword/Identifier 两种形态都接（与 GROUP 的 SUB_GROUP 同一处理）。
+    private bool IsTailKeyword(string word) =>
+        Current.Kind is TokenKind.Identifier or TokenKind.Keyword &&
+        Current.Text.Equals(word, StringComparison.OrdinalIgnoreCase);
+
+    // /end 之后补吃块名（CHARACTERISTIC/AXIS_DESCR 都是 lexer Keyword），
+    // 残留会让上层循环多走一圈。
+    private void ConsumeBlockName(string blockName)
+    {
+        if (Current.Kind is TokenKind.Keyword or TokenKind.Identifier &&
+            Current.Text.Equals(blockName, StringComparison.OrdinalIgnoreCase))
+            Consume();
+    }
+
+    /// <summary>ParseCharacteristic 尾部的局部可变收集器（S1-T9b）。</summary>
+    private sealed class CharacteristicTail
+    {
+        public List<A2lAxisDescr> AxisDescrs { get; } = new();
+        public List<uint> MatrixDim { get; } = new();
+        public string? Format { get; set; }
+        public List<string> BodyTail { get; } = new();
     }
 
     private A2lUserRights ParseUserRights()

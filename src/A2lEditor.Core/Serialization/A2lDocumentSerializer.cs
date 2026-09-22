@@ -147,6 +147,17 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("UpperLimit", v.UpperLimit),
         v.MaxDiff is not null ? new XElement("MaxDiff", v.MaxDiff) : null,
         v.Conversion is not null ? new XElement("Conversion", v.Conversion) : null,
+        // S1-T9b: 轴归属 / MATRIX_DIM / FORMAT / 尾巴进 XML+JSON 往返。
+        v.MatrixDim is { Length: > 0 }
+            ? new XElement("MatrixDim", v.MatrixDim.Select(d => new XElement("Dim", d)))
+            : null,
+        v.Format is not null ? new XElement("Format", v.Format) : null,
+        v.AxisDescrs.Count > 0
+            ? new XElement("AxisDescrs", v.AxisDescrs.Select(BuildAxisDescr))
+            : null,
+        v.BodyTail.Count > 0
+            ? new XElement("BodyTail", v.BodyTail.Select(t => new XElement("Token", t)))
+            : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildAxisPts(A2lAxisPts v) => new("AxisPts",
@@ -224,6 +235,13 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         new XElement("MaxNumberOfAxisPoints", v.MaxNumberOfAxisPoints),
         new XElement("LowerLimit", v.LowerLimit),
         new XElement("UpperLimit", v.UpperLimit),
+        // S1-T9b: DEPOSIT/AXIS_PTS_REF/FORMAT 是 Task 23 快照必须带出的轴信息。
+        v.Deposit is not null ? new XElement("Deposit", v.Deposit) : null,
+        v.AxisPtsRef is not null ? new XElement("AxisPtsRef", v.AxisPtsRef) : null,
+        v.Format is not null ? new XElement("Format", v.Format) : null,
+        v.BodyTailList.Count > 0
+            ? new XElement("BodyTail", v.BodyTailList.Select(t => new XElement("Token", t)))
+            : null,
         BuildLineRange(v.SourceLines));
 
     private static XElement BuildUserRights(A2lUserRights v) => new("UserRights",
@@ -349,7 +367,14 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         e.Element("UpperLimit")?.Value ?? "",
         e.Element("MaxDiff")?.Value,
         e.Element("Conversion")?.Value,
-        ParseLineRange(e.Element("SourceLines")));
+        ParseLineRange(e.Element("SourceLines")),
+        MatrixDim: e.Element("MatrixDim")?.Elements("Dim")
+            .Select(x => uint.Parse(x.Value, CultureInfo.InvariantCulture)).ToArray(),
+        Format: e.Element("Format")?.Value,
+        AxisDescrs: e.Element("AxisDescrs")?.Elements("AxisDescr")
+            .Select(ParseAxisDescr).ToList(),
+        BodyTail: e.Element("BodyTail")?.Elements("Token")
+            .Select(x => x.Value).ToList());
 
     private static A2lAxisPts ParseAxisPts(XElement e) => new(
         e.Element("Name")?.Value ?? "",
@@ -436,7 +461,11 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         ulong.Parse(e.Element("MaxNumberOfAxisPoints")?.Value ?? "0", CultureInfo.InvariantCulture),
         e.Element("LowerLimit")?.Value ?? "",
         e.Element("UpperLimit")?.Value ?? "",
-        ParseLineRange(e.Element("SourceLines")));
+        ParseLineRange(e.Element("SourceLines")),
+        e.Element("Deposit")?.Value,
+        e.Element("AxisPtsRef")?.Value,
+        e.Element("Format")?.Value,
+        e.Element("BodyTail")?.Elements("Token").Select(x => x.Value).ToList());
 
     private static A2lUserRights ParseUserRights(XElement e) => new(
         e.Element("UserId")?.Value ?? "",

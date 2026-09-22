@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using A2lEditor.Core.Model;
 
@@ -241,7 +242,20 @@ public sealed class A2lDocumentWriter
         sw.Write(c.UpperLimit);
         if (c.MaxDiff is not null) { sw.Write(' '); sw.Write(c.MaxDiff); }
         if (c.Conversion is not null) { sw.Write(' '); sw.Write(c.Conversion); }
+        // S1-T9b: 对象级 FORMAT（Task 11b 的属性口子，已建模就不许在 emit 路径丢）。
+        if (c.Format is not null) { sw.Write(" FORMAT "); WriteEscapedString(sw, c.Format); }
         sw.WriteLine();
+
+        // S1-T9b: emit 顺序固定——位置参数 → MATRIX_DIM → 各 AXIS_DESCR 子块
+        // → BodyTail 垫最后（EXTENDED_LIMITS 等 Task 11b 提强类型前在尾巴里）。
+        if (c.MatrixDim is { Length: > 0 })
+        {
+            sw.Write("MATRIX_DIM");
+            foreach (var dim in c.MatrixDim) { sw.Write(' '); sw.Write(dim); }
+            sw.WriteLine();
+        }
+        foreach (var axis in c.AxisDescrs) WriteAxisDescr(sw, axis);
+        WriteBodyTail(sw, c.BodyTail);
         sw.WriteLine("/end CHARACTERISTIC");
     }
 
@@ -408,7 +422,7 @@ public sealed class A2lDocumentWriter
     private static void WriteAxisDescr(TextWriter sw, A2lAxisDescr a)
     {
         sw.Write("/begin AXIS_DESCR ");
-        WriteEscapedString(sw, a.Attribute);
+        WriteAxisAttribute(sw, a.Attribute);
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.InputQuantity)) sw.Write(a.InputQuantity);
         sw.Write(' ');
@@ -419,8 +433,52 @@ public sealed class A2lDocumentWriter
         sw.Write(a.LowerLimit);
         sw.Write(' ');
         sw.Write(a.UpperLimit);
+        // S1-T9b: 三字段是解码链的轴信息来源（点数/引用/显示格式），语义 emit 必须带出。
+        if (a.Deposit is not null) { sw.Write(" DEPOSIT "); sw.Write(a.Deposit); }
+        if (a.Format is not null) { sw.Write(" FORMAT "); WriteEscapedString(sw, a.Format); }
+        if (a.AxisPtsRef is not null) { sw.Write(" AXIS_PTS_REF "); sw.Write(a.AxisPtsRef); }
         sw.WriteLine();
+        WriteBodyTail(sw, a.BodyTailList);
         sw.WriteLine("/end AXIS_DESCR");
+    }
+
+    // AXIS_DESCR 首参在真机上是 COM_AXIS 这类枚举词（不加引号）；带引号形态
+    // （旧手写样本）按字符串转义输出。
+    private static void WriteAxisAttribute(TextWriter sw, string attribute)
+    {
+        if (string.IsNullOrEmpty(attribute)) return;
+        if (attribute.All(c => char.IsLetterOrDigit(c) || c == '_'))
+            sw.Write(attribute);
+        else
+            WriteEscapedString(sw, attribute);
+    }
+
+    // S1-T9b: 未建模尾巴——纯 token 串一行写完；原样捕获的子块（含换行）单独
+    // 成行，绝不静默丢。
+    private static void WriteBodyTail(TextWriter sw, IReadOnlyList<string> tail)
+    {
+        if (tail.Count == 0) return;
+        var line = new List<string>();
+        foreach (var entry in tail)
+        {
+            if (entry.Contains('\n'))
+            {
+                FlushTailLine(sw, line);
+                sw.WriteLine(entry);
+            }
+            else
+            {
+                line.Add(entry);
+            }
+        }
+        FlushTailLine(sw, line);
+    }
+
+    private static void FlushTailLine(TextWriter sw, List<string> line)
+    {
+        if (line.Count == 0) return;
+        sw.WriteLine(string.Join(" ", line));
+        line.Clear();
     }
 
     private static void WriteUserRights(TextWriter sw, A2lUserRights u)
