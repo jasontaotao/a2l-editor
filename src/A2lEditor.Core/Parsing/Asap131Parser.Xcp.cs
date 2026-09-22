@@ -271,8 +271,8 @@ public sealed partial class Asap131Parser
                 if (ReadTaggedWord("MASTER").Length > 0)
                 {
                     master = true;
-                    maxBs = ReadTaggedUint("MAX_BS");
-                    minSt = ReadTaggedUint("MIN_ST");
+                    maxBs = ReadTaggedUint("PROTOCOL_LAYER", "MAX_BS");   // MASTER 不在 TaggedOf 码表 → 无 Uchar 界（T14 行为）
+                    minSt = ReadTaggedUint("PROTOCOL_LAYER", "MIN_ST");
                 }
             }
             // INTERLEAVED（无 SLAVE/MASTER 子块）：两个旗标保持 false，值不建模。
@@ -311,15 +311,27 @@ public sealed partial class Asap131Parser
         return ParseXcpUint(spec.Name, bad.Text, bad.Line);
     }
 
-    /// <summary>tagged 数值项：tag + 值都在才有值，否则 null（§4.8 不猜）。T15 起通用（原 MASTER 专用）。</summary>
-    private uint? ReadTaggedUint(string tag)
+    /// <summary>
+    /// tagged 数值项：tag + 值都在才有值，否则 null（§4.8 不猜）。T15 起通用（原 MASTER 专用）。
+    /// schema（XcpSchema.TaggedOf）声明为 Uchar 的 tag（MAX_ODT/MAX_ODT_ENTRIES/FIRST_PID 等）
+    /// 值 > 255 = 值形态不符 → 抛 XcpPositionalMismatchException 整块降级，绝不静默入模
+    /// （0x1000 这类越界值不是"大数字"，是抄错类型的证据）。不在码表内的 tag
+    /// （如 MASTER 的 MAX_BS/MIN_ST）查不到 spec，按 uint 不设界——维持 T14 行为。
+    /// </summary>
+    private uint? ReadTaggedUint(string block, string tag)
     {
         if (ReadTaggedWord(tag).Length == 0) return null;
         if (Current.Kind != TokenKind.Number)
             throw new XcpPositionalMismatchException(tag, Current.Line,
                 $"missing numeric value after {tag}");
         var t = Consume();
-        return ParseXcpUint(tag, t.Text, t.Line);
+        var value = ParseXcpUint(tag, t.Text, t.Line);
+        var spec = XcpSchema.TaggedOf(block).FirstOrDefault(s =>
+            s.Name.Equals(tag, StringComparison.OrdinalIgnoreCase));
+        if (spec.Kind == XcpTaggedKind.Uchar && value > byte.MaxValue)
+            throw new XcpPositionalMismatchException(tag, t.Line,
+                $"value {value} does not fit uchar (schema: {tag} is Uchar)");
+        return value;
     }
 
     private XcpDaq ParseXcpDaq()
@@ -389,10 +401,10 @@ public sealed partial class Asap131Parser
         // tagged 项（真机 791-795，A2ML 181-215）：tag+值都在才有值；已知 tag 缺席按
         // T14 absent 模式留 Missing（§4.8 有迹可循），值形态/枚举值不符 → 整块降级。
         var direction = ReadDaqListType();
-        var maxOdt = ReadTaggedUint("MAX_ODT");
-        var maxOdtEntries = ReadTaggedUint("MAX_ODT_ENTRIES");   // uchar（brief 点名，抄错会静默错读）
-        var firstPid = ReadTaggedUint("FIRST_PID");              // uchar
-        var eventFixed = ReadTaggedUint("EVENT_FIXED");          // uint
+        var maxOdt = ReadTaggedUint("DAQ_LIST", "MAX_ODT");
+        var maxOdtEntries = ReadTaggedUint("DAQ_LIST", "MAX_ODT_ENTRIES");   // uchar（brief 点名，抄错会静默错读）
+        var firstPid = ReadTaggedUint("DAQ_LIST", "FIRST_PID");              // uchar
+        var eventFixed = ReadTaggedUint("DAQ_LIST", "EVENT_FIXED");          // uint
 
         void Absent(string tag, bool isAbsent)
         {

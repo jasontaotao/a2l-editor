@@ -1,5 +1,6 @@
 using System.Linq;
 using A2lEditor.Core.IfData;
+using A2lEditor.Core.Parsing;
 using A2lEditor.Core.Tests.Samples;
 using FluentAssertions;
 using Xunit;
@@ -11,7 +12,7 @@ namespace A2lEditor.Core.Tests.IfData;
 /// （spec §4.4 + §11.3）。TIME_UNIT 按"本文件 A2ML 枚举"换算（UNIT_1MS=6），
 /// 绝不用 ASAM 在线表的字节值——S2 线上比对只能信 PeriodMicroseconds。
 /// </summary>
-public class XcpDaqTests
+public partial class XcpDaqTests
 {
     [Fact]
     public void RealSample_Daq_Capabilities()
@@ -23,6 +24,7 @@ public class XcpDaqTests
         dq.MaxOdtEntrySizeDaq.Should().Be(4); dq.OverloadIndication.Should().BeFalse();
         var list = dq.Lists.Single();
         list.MaxOdt.Should().Be(15); list.MaxOdtEntries.Should().Be(100); list.FirstPid.Should().Be(0);
+        list.EventFixed.Should().Be(0);   // Fix-1 MINOR-3: EVENT_FIXED 锚进真机口径
         var ev = dq.Events.Single();
         ev.Name.Should().Be("Event0"); ev.Direction.Should().Be("DAQ");
         ev.TimeCycle.Should().Be(10); ev.TimeUnitCode.Should().Be(6);
@@ -40,5 +42,32 @@ public class XcpDaqTests
         // 不是 MAX_ODT_ENTRIES——拿后者凑会写出一个"碰巧等于 105"的假公式。
         (pl.MaxDto!.Value - 1).Should().Be(7u);
         (dq.Lists.Single().MaxOdt!.Value * (pl.MaxDto!.Value - 1)).Should().Be(105u);
+    }
+}
+
+public partial class XcpDaqTests
+{
+    [Fact]
+    public void Uchar_Bound_Violation_Degrades_The_Whole_Daq_Block()
+    {
+        // Fix-1 (Important): schema 把 MAX_ODT_ENTRIES 声明为 uchar；0x1000 越界 =
+        // 值形态不符 → 整块降级 + Missing/Warning 指名字段，绝不静默入模成 4096。
+        const string bad = "ASAP2_VERSION 1 40\n/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+            "/begin IF_DATA XCP\n/begin DAQ\n STATIC 1 1 0 OPTIMISATION_TYPE_DEFAULT " +
+            "ADDRESS_EXTENSION_FREE IDENTIFICATION_FIELD_TYPE_ABSOLUTE " +
+            "GRANULARITY_ODT_ENTRY_SIZE_DAQ_BYTE 4 NO_OVERLOAD_INDICATION\n" +
+            " /begin DAQ_LIST\n  0x00\n  DAQ_LIST_TYPE DAQ\n  MAX_ODT 0x0F\n" +
+            "  MAX_ODT_ENTRIES 0x1000\n  FIRST_PID 0x00\n  EVENT_FIXED 0x00\n" +
+            " /end DAQ_LIST\n/end DAQ\n/end IF_DATA\n" +
+            "/end MODULE\n/end PROJECT\n";
+        var r = Asap131Parser.ParseText(bad);
+        r.Errors.Should().Contain(e => e.Severity == ErrorSeverity.Warning &&
+            e.Message.Contains("DAQ") && e.Message.Contains("MAX_ODT_ENTRIES"));
+        var xcp = r.Value!.Modules[0].IfDataXcp!;
+        xcp.Daq.Should().BeNull("整块降级 = 不建模");
+        xcp.Missing.Should().Contain(f => f.Field == "MAX_ODT_ENTRIES" &&
+            f.Reason.Contains("uchar"));
+        xcp.Unmodelled.Single().RawText.Should().Contain("MAX_ODT_ENTRIES 0x1000",
+            "整块降级 = 原样保真，不是丢掉");
     }
 }

@@ -60,7 +60,11 @@ public sealed record XcpDaq(
     IReadOnlyList<XcpDaqList> Lists, IReadOnlyList<XcpEventChannel> Events,
     IReadOnlyList<XcpMissingField> Missing, string SourceText);
 
-/// <summary>DAQ 内嵌 DAQ_LIST（a2l 789-796）：首项位置（DAQ_LIST_NUMBER）、其余 tagged。</summary>
+/// <summary>
+/// DAQ 内嵌 DAQ_LIST（a2l 789-796）：首项位置（DAQ_LIST_NUMBER）、其余 tagged。
+/// Direction 空串 = DAQ_LIST_TYPE 缺席（tagged 项缺席的留痕在父块 DAQ.Missing，
+/// 消费方必须交叉核对）；形状按 brief 保持非 nullable string，不引入 null 分支。
+/// </summary>
 public sealed record XcpDaqList(uint Number, string Direction, uint? MaxOdt, uint? MaxOdtEntries,
     uint? FirstPid, uint? EventFixed, string SourceText);
 
@@ -69,6 +73,8 @@ public sealed record XcpDaqList(uint Number, string Direction, uint? MaxOdt, uin
 /// PeriodMicroseconds 按"本文件 A2ML 的 EVENT.TIME_UNIT 枚举"换算（UNIT_1MS=6）——
 /// XCP 线上表的 TIME_UNIT 编号与 A2ML 差 3 档，Task 21 的适配性判定只准读
 /// PeriodMicroseconds，绝不去拿 TimeUnitCode 自己换算（出处钉在 TimeUnitBasis）。
+/// PeriodMicroseconds 的哨兵合同：0 = 未换算（TIME_UNIT 未知/越界/溢出），0 永远
+/// 不是有效周期——消费方必须先核对父块 DAQ.Missing 再使用本字段。
 /// </summary>
 public sealed record XcpEventChannel(string Name, string ShortName, uint Number, string Direction,
     uint? MaxDaqList, uint TimeCycle, uint TimeUnitCode, uint Priority,
