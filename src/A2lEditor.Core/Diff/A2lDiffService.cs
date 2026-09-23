@@ -464,12 +464,9 @@ public sealed class A2lDiffService : IA2lDiffService
         AddIfChanged(c, "ConversionType", left.ConversionType, right.ConversionType);
         AddIfChanged(c, "Format", left.Format, right.Format);
         AddIfChanged(c, "Unit", left.Unit, right.Unit);
-        AddIfChangedDouble(c, "CoeffA", left.CoeffA, right.CoeffA);
-        AddIfChangedDouble(c, "CoeffB", left.CoeffB, right.CoeffB);
-        AddIfChangedDouble(c, "CoeffC", left.CoeffC, right.CoeffC);
-        AddIfChangedDouble(c, "CoeffD", left.CoeffD, right.CoeffD);
-        AddIfChangedDouble(c, "CoeffE", left.CoeffE, right.CoeffE);
-        AddIfChangedDouble(c, "CoeffF", left.CoeffF, right.CoeffF);
+        // S1-T20: CoeffA..F 六条槽位对比换成 Conversion 多态对比（record 结构相等，
+        // TabVerbConversion 已覆写逐点相等）；字段名同步更新为 "Conversion"。
+        AddIfChanged(c, "Conversion", left.Conversion.ToString(), right.Conversion.ToString());
         return c;
     }
 
@@ -495,19 +492,41 @@ public sealed class A2lDiffService : IA2lDiffService
         AddIfChanged(c, "LongIdentifier", left.LongIdentifier, right.LongIdentifier);
         AddIfChanged(c, "IsRoot", left.IsRoot.ToString(), right.IsRoot.ToString());
 
-        // REF_MEASUREMENT
-        var leftRefs = FormatStringList(left.RefMeasurements);
-        var rightRefs = FormatStringList(right.RefMeasurements);
+        // S1-T9：用递归展平的 refs，SUB_GROUP 里的变化不能漏。
+        var leftRefs = FormatStringList(left.AllRefMeasurements);
+        var rightRefs = FormatStringList(right.AllRefMeasurements);
         if (!string.Equals(leftRefs, rightRefs, StringComparison.Ordinal))
             c.Add(new FieldChange("RefMeasurements", Truncate(leftRefs), Truncate(rightRefs)));
 
-        // REF_CHARACTERISTIC
-        var leftChars = FormatStringList(left.RefCharacteristics);
-        var rightChars = FormatStringList(right.RefCharacteristics);
+        var leftChars = FormatStringList(left.AllRefCharacteristics);
+        var rightChars = FormatStringList(right.AllRefCharacteristics);
         if (!string.Equals(leftChars, rightChars, StringComparison.Ordinal))
             c.Add(new FieldChange("RefCharacteristics", Truncate(leftChars), Truncate(rightChars)));
 
+        // S1-T9 fix1：RefGroups 的名字序列变化必须可见 —— 否则 RefGroups-only 的归属移动
+        // 在 diff 里是 Unchanged，diff 驱动的 merge 会把改动丢掉。移动会同时让两侧
+        // GROUP 各自的 RefGroups 列表变化 → 两个 GROUP 都报 Modified。
+        var leftRefGroups = FormatStringList(left.RefGroups ?? Array.Empty<string>());
+        var rightRefGroups = FormatStringList(right.RefGroups ?? Array.Empty<string>());
+        if (!string.Equals(leftRefGroups, rightRefGroups, StringComparison.Ordinal))
+            c.Add(new FieldChange("RefGroups", Truncate(leftRefGroups), Truncate(rightRefGroups)));
+
+        // 命名 SUB_GROUP：直接层比较每个子组的 Name/LongIdentifier（按顺序）。
+        // 边界：不递归子组内部的 REF_* 与更深层的嵌套 —— 子组 REF_* 已被上面的
+        // AllRef* 展平覆盖；当前语法（S1-T9 解析器）命名子组只支持一层，无更深嵌套。
+        var leftSubs = FormatSubGroups(left.SubGroups);
+        var rightSubs = FormatSubGroups(right.SubGroups);
+        if (!string.Equals(leftSubs, rightSubs, StringComparison.Ordinal))
+            c.Add(new FieldChange("SubGroups", Truncate(leftSubs), Truncate(rightSubs)));
+
         return c;
+    }
+
+    private static string FormatSubGroups(IReadOnlyList<A2lGroup>? subGroups)
+    {
+        var subs = subGroups ?? Array.Empty<A2lGroup>();
+        return subs.Count == 0 ? "" : string.Join(", ",
+            subs.Select(s => $"{s.Name} ({s.LongIdentifier})"));
     }
 
     private static List<FieldChange> CompareAxisDescr(A2lAxisDescr left, A2lAxisDescr right)
@@ -516,7 +535,7 @@ public sealed class A2lDiffService : IA2lDiffService
         AddIfChanged(c, "Attribute", left.Attribute, right.Attribute);
         AddIfChanged(c, "InputQuantity", left.InputQuantity, right.InputQuantity);
         AddIfChanged(c, "Conversion", left.Conversion, right.Conversion);
-        AddIfChangedInt(c, "MaxNumberOfAxisPoints", (int)left.MaxNumberOfAxisPoints, (int)right.MaxNumberOfAxisPoints);
+        AddIfChanged(c, "MaxNumberOfAxisPoints", Num(left.MaxNumberOfAxisPoints), Num(right.MaxNumberOfAxisPoints));
         AddIfChanged(c, "LowerLimit", left.LowerLimit, right.LowerLimit);
         AddIfChanged(c, "UpperLimit", left.UpperLimit, right.UpperLimit);
         return c;
@@ -609,6 +628,25 @@ public sealed class A2lDiffService : IA2lDiffService
             changes.Add(new FieldChange(name, $"0x{left:X}", $"0x{right:X}"));
     }
 
+    // S1-T12: 位置项可空化（§4.8）后的对比重载——null 显示为空串，不冒充 0。
+    private static void AddIfChangedHex(List<FieldChange> changes, string name, ulong? left, ulong? right)
+    {
+        if (!Nullable.Equals(left, right))
+            changes.Add(new FieldChange(name, Hex(left), Hex(right)));
+    }
+
+    private static void AddIfChangedInt(List<FieldChange> changes, string name, int? left, int? right)
+    {
+        if (!Nullable.Equals(left, right))
+            changes.Add(new FieldChange(name, Num(left), Num(right)));
+    }
+
+    private static string Hex(ulong? value) => value is { } v ? $"0x{v:X}" : "";
+
+    private static string Num(ulong? value) => value is { } v ? v.ToString(CultureInfo.InvariantCulture) : "";
+
+    private static string Num(int? value) => value is { } v ? v.ToString(CultureInfo.InvariantCulture) : "";
+
     private static void AddIfChangedInt(List<FieldChange> changes, string name, int left, int right)
     {
         if (left != right)
@@ -624,3 +662,4 @@ public sealed class A2lDiffService : IA2lDiffService
                 right.ToString("G", CultureInfo.InvariantCulture)));
     }
 }
+

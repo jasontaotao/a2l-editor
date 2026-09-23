@@ -1,9 +1,10 @@
 using System.CommandLine;
 using System.CommandLine.Invocation;
 using A2lEditor.Core.Model;
+using A2lEditor.Core.Parsing;
 using A2lEditor.Core.Serialization;
 using A2lEditor.Core.Services;
-using A2lEditor.Reuse;
+using A2lEditor.Core.Addressing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace A2lEditor.Cli.Commands.Map;
@@ -33,7 +34,10 @@ public static class MapUpdateCommand
             var backup = ctx.ParseResult.GetValueForOption(backupOpt);
             var output = ctx.ParseResult.GetValueForOption(outputOpt);
 
-            if (dryRun && noDryRun)
+            // S1-fix6：--no-dry-run 单独使用必须生效——只有用户显式给出真值 --dry-run
+            // （如 "--dry-run true"）时才视为冲突；默认值触发的 dry-run 不算显式声明。
+            var dryRunResult = ctx.ParseResult.FindResultFor(dryRunOpt);
+            if (dryRunResult is { IsImplicit: false } && dryRun && noDryRun)
             {
                 Console.Error.WriteLine("Cannot combine --dry-run and --no-dry-run.");
                 ctx.ExitCode = 2;
@@ -91,8 +95,43 @@ public static class MapUpdateCommand
 
                 var writer = new A2lDocumentWriter();
                 var target = output ?? a2lPath;
-                using (var fs = File.CreateText(target))
-                    writer.WriteToString(result.NewDocument, fs);
+
+                // S1-T25-fix3：外科手术补丁优先——只改 ECU_ADDRESS token 行，其余字节
+                // 逐字不动（全文件语义重排违反 §4.8 保真，真机样本实测 34,748 行 diff）。
+                // S1-fix7：外科补丁不可行时先试行级补丁（仅重写被编辑块行区间，
+                // 其余行逐字保留），仍不可行才回退全文件语义 emit。
+                var patched = MapTextPatcher.TryPatch(doc, result.AppliedUpdates)
+                    ?? (A2lDocumentWriter.TryEmitWithLinePatches(result.NewDocument, out var linePatched)
+                        ? linePatched
+                        : null);
+                if (patched is not null)
+                {
+                    var reparsed = Asap131Parser.ParseText(patched);
+                    if (!reparsed.HasFatalErrors && reparsed.Value is not null)
+                    {
+                        // RawText 透传写回（writer 短路），编码跟随源文件。
+                        var outDoc = reparsed.Value with
+                        {
+                            SourceEncoding = doc.SourceEncoding,
+                            SourceHasBom = doc.SourceHasBom
+                        };
+                        writer.WriteToFile(outDoc, target);
+                        Console.Error.WriteLine($"[OK] Updated {result.UpdatedCount} fields (surgical patch); written to {target}");
+                        ctx.ExitCode = 0;
+                        return Task.CompletedTask;
+                    }
+                    Console.Error.WriteLine("[WARN] Surgical patch did not reparse cleanly; falling back to full semantic emit.");
+                }
+
+                // S1-fix5a: 语义 emit 回退写盘必须与 Writer 编码解析一致——按源 doc 的
+                // 编码/BOM 形态写回（File.CreateText 恒 UTF-8 无 BOM，带 BOM/UTF-16 源必失真）。
+                writer.WriteToFile(
+                    result.NewDocument with
+                    {
+                        SourceEncoding = doc.SourceEncoding,
+                        SourceHasBom = doc.SourceHasBom
+                    },
+                    target);
 
                 Console.Error.WriteLine($"[OK] Updated {result.UpdatedCount} fields; written to {target}");
                 ctx.ExitCode = 0;

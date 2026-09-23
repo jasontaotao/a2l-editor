@@ -4,6 +4,7 @@ using Xunit;
 
 namespace A2lEditor.Cli.Tests;
 
+[Collection("ConsoleSerial")]
 public class MapCommandsTests
 {
     [Fact]
@@ -60,4 +61,64 @@ public class MapCommandsTests
         root.Add(A2lEditor.Cli.Commands.ValidateCommand.Create());
         return await root.InvokeAsync(args);
     }
-}
+
+    // S1-fix6：--no-dry-run 单独使用必须生效（此前与默认 dry-run=true 误判为冲突）。
+    [Fact]
+    public async Task MapUpdate_NoDryRunAlone_WritesFile()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "a2l-cli-map-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            const string docText =
+                "/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+                "/begin MEASUREMENT Battery_Voltage \"d\" UBYTE CM 1 1 0 100\n" +
+                "/end MEASUREMENT\n/end MODULE\n/end PROJECT\n";
+            var a2lPath = Path.Combine(tempDir, "nodry.a2l");
+            await File.WriteAllTextAsync(a2lPath, docText);
+            var outPath = Path.Combine(tempDir, "out.a2l");
+
+            var exitCode = await InvokeCli("map", "update", a2lPath,
+                Path.Combine("samples", "MiniMapFixture.iar.map"), "--no-dry-run", "--output", outPath);
+
+            exitCode.Should().Be(0, "--no-dry-run 单独使用应直接落盘，而不是报 Cannot combine");
+            File.Exists(outPath).Should().BeTrue("--no-dry-run 单独使用必须实际写出文件");
+            var content = await File.ReadAllTextAsync(outPath);
+            content.Should().Contain("ECU_ADDRESS");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+    // S1-fix5a F1: 语义 emit 回退路径不得再用 File.CreateText（恒 UTF-8 无 BOM）
+    // 写盘——编码/BOM 必须跟随源文件形态。MEASUREMENT 无 ECU_ADDRESS token
+    // 时 MapTextPatcher 无法安全落位，正好落入该回退分支。
+    [Fact]
+    public async Task MapUpdate_FallbackSemanticEmit_PreservesSourceBom()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "a2l-cli-map-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            const string docText =
+                "/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+                "/begin MEASUREMENT Battery_Voltage \"d\" UBYTE CM 1 1 0 100\n" +
+                "/end MEASUREMENT\n/end MODULE\n/end PROJECT\n";
+            var a2lPath = Path.Combine(tempDir, "bom-source.a2l");
+            await File.WriteAllTextAsync(a2lPath, docText, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            var outPath = Path.Combine(tempDir, "out.a2l");
+
+            var exitCode = await InvokeCli("map", "update", a2lPath,
+                Path.Combine("samples", "MiniMapFixture.iar.map"), "--dry-run", "false", "--no-dry-run", "--output", outPath);
+
+            exitCode.Should().Be(0);
+            var bytes = await File.ReadAllBytesAsync(outPath);
+            bytes.Should().StartWith(new byte[] { 0xEF, 0xBB, 0xBF },
+                "语义 emit 回退写盘必须与 Writer 的编码解析一致，保留源 BOM");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }}

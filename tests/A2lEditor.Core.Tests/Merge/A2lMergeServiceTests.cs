@@ -99,9 +99,9 @@ public class A2lMergeServiceTests
     public void Merge_ModifiedCompuMethod_AppliesChange()
     {
         var leftCm = new A2lCompuMethod("CM1", "desc", "LINEAR", "%.1", "V",
-            1.0, 0.0, 0.0, 0.0, 0.0, 0.0, new LineRange(0, 0));
+            new RatFuncConversion(1.0, 0.0, 0.0, 0.0, 0.0, 0.0), new LineRange(0, 0));
         var rightCm = new A2lCompuMethod("CM1", "desc", "LINEAR", "%.2", "mV",
-            1.5, 0.0, 0.0, 0.0, 0.0, 0.0, new LineRange(0, 0));
+            new RatFuncConversion(1.5, 0.0, 0.0, 0.0, 0.0, 0.0), new LineRange(0, 0));
 
         var baseline = DiffFixtures.DocWith(compuMethods: new[] { leftCm });
         var modified = DiffFixtures.DocWith(compuMethods: new[] { rightCm });
@@ -112,7 +112,7 @@ public class A2lMergeServiceTests
         var merged = result.MergedDocument!.Modules[0].CompuMethods[0];
         merged.Format.Should().Be("%.2");
         merged.Unit.Should().Be("mV");
-        merged.CoeffA.Should().Be(1.5);
+        merged.Conversion.Should().Be(new RatFuncConversion(1.5, 0.0, 0.0, 0.0, 0.0, 0.0), "S1-T20：换算代数随块级合并整体采纳");
     }
 
     // ========================================================
@@ -243,4 +243,43 @@ public class A2lMergeServiceTests
         result.MergedDocument!.Modules[0].ModPar.Should().Be("old par",
             "MOD_PAR 也受 acceptedChanges 门控（v0.20 无条件 compared-wins）");
     }
-}
+    // ========================================================
+    // S1-T9 fix1: Diff 检出的 RefGroups 变化必须经 merge 存活
+    // ========================================================
+
+    [Fact]
+    public void Merge_RefGroupsChange_AppliedFromModified()
+    {
+        A2lGroup GroupWithRefGroups(string name, params string[] refGroups) =>
+            new(name, $"{name} desc", false,
+                Array.Empty<string>(), Array.Empty<string>(), new LineRange(0, 0),
+                null, refGroups);
+
+        var baseline = DiffFixtures.DocWith(groups: new[] { GroupWithRefGroups("G1", "S1") });
+        var modified = DiffFixtures.DocWith(groups: new[] { GroupWithRefGroups("G1", "S1", "S2") });
+
+        var result = _sut.Merge(baseline, modified);
+
+        result.AppliedCount.Should().Be(1);
+        result.MergedDocument!.Modules[0].Groups[0]
+            .RefGroups.Should().Equal("S1", "S2");
+    }
+    // ========================================================
+    // S1-fix5a F1: merge 产物必须继承 baseline 的编码/BOM 形态
+    // （MergeApplyCommand 以 baseline 为落盘基准文件）
+    // ========================================================
+
+    [Fact]
+    public void Merge_InheritsBaselineSourceEncodingAndBom()
+    {
+        var baseline = DiffFixtures.DocWith(
+            measurements: new[] { DiffFixtures.Meas("V") })
+            with { SourceEncoding = "utf-16le", SourceHasBom = true };
+        var modified = DiffFixtures.DocWith(
+            measurements: new[] { DiffFixtures.Meas("V", ecuAddress: 0x2000) });
+
+        var result = _sut.Merge(baseline, modified);
+
+        result.MergedDocument!.SourceEncoding.Should().Be("utf-16le");
+        result.MergedDocument!.SourceHasBom.Should().BeTrue();
+    }}

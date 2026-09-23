@@ -79,7 +79,10 @@ public sealed class A2lMergeService : IA2lMergeService
         var mergedDoc = new A2lDocument(
             mergedVersion, mergedProjectName, mergedProjectComment,
             mergedHeaderComment, mergedModCommon, mergedModules,
-            "", 0, HasSemanticEdits: true);  // v0.21 C1: merge 产物必走 semantic emit
+            "", 0, HasSemanticEdits: true)  // v0.21 C1: merge 产物必走 semantic emit
+        // S1-fix5a: 产物以 baseline 为落盘基准（MergeApplyCommand 默认写 *_merged.a2l 替换 baseline），
+        // 编码/BOM 形态必须继承 baseline，否则 merge 落盘把 UTF-16/BOM 源转成 UTF-8 无 BOM。
+        with { SourceEncoding = baseline.SourceEncoding, SourceHasBom = baseline.SourceHasBom };
 
         return new A2lMergeResult(mergedDoc, applied, skipped, messages);
     }
@@ -458,7 +461,8 @@ public sealed class A2lMergeService : IA2lMergeService
 
     /// <summary>
     /// 结构相等比较：record 默认 Equals 对 IReadOnlyList 集合成员只比引用，
-    /// 独立解析出的同名块（RECORD_LAYOUT.Entries / GROUP.RefMeasurements 等）会被误判为"已改动"。
+    /// 独立解析出的同名块（RECORD_LAYOUT.Entries / GROUP 的 RefMeasurements/AllRefMeasurements、
+    /// S1-T9 新增的 SubGroups/RefGroups 等）会被误判为"已改动"。
     /// 集合成员逐元素递归比较；record 逐属性递归比较；基元/字符串走默认相等性。
     /// </summary>
     private static bool DeepEquals(object? x, object? y)

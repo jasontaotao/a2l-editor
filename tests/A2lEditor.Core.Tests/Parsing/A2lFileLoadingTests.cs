@@ -87,16 +87,99 @@ public class A2lFileLoadingTests : IDisposable
     [Fact]
     public void Writer_NonUnicodeSourceEncoding_FallsBackToUtf8()
     {
-        // 写回策略（v0.21 B5）：仅 Unicode 系编码做原编码写回。
-        // BmsModel.a2l 这类纯 ASCII 文件常被 UtfUnknown 误检为 gb18030 ——
-        // 盲目按检出编码写回会破坏 v0.20 的 UTF-8+BOM byte 保真，故回退 UTF-8。
+        // 写回策略（v0.21 B5，S1-T25-fix2 修订）：仅 Unicode 系编码做原编码写回；
+        // 回退 UTF-8 时 BOM 跟随源形态（spec §11.8 存盘零差异优先于 v0.20 恒写 BOM）。
+        // 无 BOM 源 → 不写 BOM。
         var doc = Asap131Parser.ParseText(MinimalDoc).Value! with { SourceEncoding = "gb18030" };
 
         new A2lDocumentWriter().WriteToFile(doc, _path);
 
-        File.ReadAllBytes(_path)[..3].Should().Equal(new byte[] { 0xEF, 0xBB, 0xBF },
-            "非 Unicode 源编码回退 UTF-8（带 BOM），字符零丢失");
+        File.ReadAllBytes(_path)[0].Should().NotBe(0xEF,
+            "无 BOM 源回退 UTF-8 不得塞 BOM（用户人工验收实踩的 3 字节差异）");
         File.ReadAllText(_path).Should().Contain("中文注释");
+    }
+
+    [Fact]
+    public void Writer_NonUnicodeSourceEncoding_BomFollowsSource()
+    {
+        // 有 BOM 源 → 回退 UTF-8 写回时 BOM 保留。
+        var doc = Asap131Parser.ParseText(MinimalDoc).Value! with
+        {
+            SourceEncoding = "gb18030",
+            SourceHasBom = true,
+        };
+
+        new A2lDocumentWriter().WriteToFile(doc, _path);
+
+        File.ReadAllBytes(_path)[..3].Should().Equal(new byte[] { 0xEF, 0xBB, 0xBF },
+            "BOM 跟随源形态，转码不改变 BOM 有无");
+        File.ReadAllText(_path).Should().Contain("中文注释");
+    }
+
+    [Fact]
+    public void ParseFile_RecordsSourceHasBom()
+    {
+        // S1-T25-fix2: 读取入口必须带出"源文件有没有 BOM"的事实，供写回跟随。
+        File.WriteAllText(_path, MinimalDoc, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        Asap131Parser.ParseFile(_path).Value!.SourceHasBom.Should().BeFalse();
+
+        File.WriteAllBytes(_path, Encoding.UTF8.GetPreamble()
+            .Concat(Encoding.UTF8.GetBytes(MinimalDoc)).ToArray());
+        Asap131Parser.ParseFile(_path).Value!.SourceHasBom.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Writer_ZeroEdit_NoBomSource_SaveIsByteIdentical()
+    {
+        // 用户人工验收 §11.8 第 4 样：无 BOM 的真机形态文件，零编辑存盘必须逐字节相等。
+        // 旧实现恒写 UTF-8+BOM → 文件头多 3 字节（用户实踩）。
+        var bytes = Encoding.UTF8.GetBytes(MinimalDoc);
+        File.WriteAllBytes(_path, bytes);
+
+        var doc = A2lDocument.LoadFromFile(_path);
+        var outPath = _path + ".out";
+        try
+        {
+            new A2lDocumentWriter().WriteToFile(doc, outPath);
+            File.ReadAllBytes(outPath).Should().Equal(bytes);
+        }
+        finally { if (File.Exists(outPath)) File.Delete(outPath); }
+    }
+
+    [Fact]
+    public void Writer_ZeroEdit_BomSource_SaveIsByteIdentical()
+    {
+        // 有 BOM 的源文件：BOM 保留，零编辑存盘同样逐字节相等。
+        var bytes = Encoding.UTF8.GetPreamble()
+            .Concat(Encoding.UTF8.GetBytes(MinimalDoc)).ToArray();
+        File.WriteAllBytes(_path, bytes);
+
+        var doc = A2lDocument.LoadFromFile(_path);
+        var outPath = _path + ".out";
+        try
+        {
+            new A2lDocumentWriter().WriteToFile(doc, outPath);
+            File.ReadAllBytes(outPath).Should().Equal(bytes);
+        }
+        finally { if (File.Exists(outPath)) File.Delete(outPath); }
+    }
+
+    [Fact]
+    public void Writer_ZeroEdit_RealMachineSample_SaveIsByteIdentical()
+    {
+        // 真机锚点（spec §11.8）：App_merge_INCA.a2l 无 BOM。
+        var samplePath = Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..",
+            "samples", "App_merge_INCA.a2l");
+        var bytes = File.ReadAllBytes(samplePath);
+
+        var doc = A2lDocument.LoadFromFile(samplePath);
+        var outPath = _path + ".out";
+        try
+        {
+            new A2lDocumentWriter().WriteToFile(doc, outPath);
+            File.ReadAllBytes(outPath).Should().Equal(bytes);
+        }
+        finally { if (File.Exists(outPath)) File.Delete(outPath); }
     }
 
     [Fact]

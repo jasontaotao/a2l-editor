@@ -132,12 +132,12 @@ public class A2lDocumentWriterTests
             new A2lDocumentWriter().WriteToFile(doc, tmp);
             File.Exists(tmp).Should().BeTrue();
 
-            // BOM check
+            // S1-T25-fix2: 源文件无 BOM → 写回不得塞 BOM（旧"恒写 BOM"断言
+            // 随 v0.20 兼容行为一并废止；字节级零差异锚点在 A2lFileLoadingTests）。
             var bytes = File.ReadAllBytes(tmp);
-            bytes.Length.Should().BeGreaterThanOrEqualTo(3);
-            bytes[0].Should().Be(0xEF);
-            bytes[1].Should().Be(0xBB);
-            bytes[2].Should().Be(0xBF);
+            bytes[0].Should().Be(0x41); // 'A' of "ASAP2_VERSION"
+            bytes[1].Should().Be(0x53); // 'S'
+            bytes[2].Should().Be(0x41); // 'A'
 
             var parsed = Asap131Parser.ParseFile(tmp);
             parsed.Value.Should().NotBeNull();
@@ -381,7 +381,7 @@ public class A2lDocumentWriterTests
     public void Write_CompuMethodWithCoeffs_IncludesCoeffsLine()
     {
         var cm = new A2lCompuMethod(
-            "CM1", "long id", "RAT_FUNC", "%3.2", "V", 1.0, 2.0, 0.0, 0.0, 0.0, 0.0,
+            "CM1", "long id", "RAT_FUNC", "%3.2", "V", new RatFuncConversion(1.0, 2.0, 0.0, 0.0, 0.0, 0.0),
             new LineRange(0, 0));
         var doc = new A2lDocument(
             A2lVersion.V1_31, "P", "", "", null,
@@ -404,7 +404,7 @@ public class A2lDocumentWriterTests
     public void Write_CompuMethodIdentical_OmitsCoeffsLine()
     {
         var cm = new A2lCompuMethod(
-            "CM_Identical", "long id", "IDENTICAL", "", "", 0, 0, 0, 0, 0, 0,
+            "CM_Identical", "long id", "IDENTICAL", "", "", new IdenticalConversion(),
             new LineRange(0, 0));
         var doc = new A2lDocument(
             A2lVersion.V1_31, "P", "", "", null,
@@ -733,3 +733,4 @@ public class A2lDocumentWriterTests
         }
     }
 }
+

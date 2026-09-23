@@ -30,3 +30,5 @@ Thumbs.db
 # PM artifacts (spec/plan/ledger live outside source tree)
 .superpowers/
 docs/superpowers/
+.claude/
+.codegraph/

@@ -488,9 +488,9 @@ public class Asap131ParserTests
         const string text = "ASAP2_VERSION 1 31\n"
             + "/begin PROJECT P\n"
             + " /begin MODULE M \"\"\n"
-            + "  /begin CHARACTERISTIC C1 \"desc\" CURVE Scalar_UBYTE 0x1000 0 100 0.05 CM_Curve\n"
+            + "  /begin CHARACTERISTIC C1 \"desc\" CURVE 0x1000 Scalar_UBYTE 0.05 CM_Curve 0 100\n"
             + "  /end CHARACTERISTIC\n"
-            + "  /begin CHARACTERISTIC C2 \"desc\" VALUE Scalar_UBYTE 0x2000 0 255\n"
+            + "  /begin CHARACTERISTIC C2 \"desc\" VALUE 0x2000 Scalar_UBYTE 0 255\n"
             + "  /end CHARACTERISTIC\n"
             + " /end MODULE\n"
             + "/end PROJECT\n";
@@ -500,9 +500,13 @@ public class Asap131ParserTests
         var chars = result.Value!.Modules[0].Characteristics;
         chars.Should().HaveCount(2);
 
-        // C1: full fields
+        // C1: full fields — S1-T4 真机书写序 Type Address RecordLayout MaxDiff Conversion Lower Upper
         chars[0].Name.Should().Be("C1");
         chars[0].Type.Should().Be("CURVE");
+        chars[0].EcuAddress.Should().Be(0x1000UL);
+        chars[0].RecordLayout.Should().Be("Scalar_UBYTE");
+        chars[0].LowerLimit.Should().Be("0");
+        chars[0].UpperLimit.Should().Be("100");
         chars[0].MaxDiff.Should().Be("0.05");
         chars[0].Conversion.Should().Be("CM_Curve");
 
@@ -583,10 +587,11 @@ public class Asap131ParserTests
     [Fact]
     public void Characteristic_DecimalAddress_ParsesAsDecimal()
     {
+        // S1-T4: 真机书写序 Type Address RecordLayout Lower Upper（十进制地址不带 0x 前缀）
         const string text =
             "/begin PROJECT P \"c\"\n" +
             "/begin MODULE M \"m\"\n" +
-            "/begin CHARACTERISTIC c \"d\" VALUE RL 6800 0 100\n" +
+            "/begin CHARACTERISTIC c \"d\" VALUE 6800 RL 0 100\n" +
             "/end CHARACTERISTIC\n" +
             "/end MODULE\n" +
             "/end PROJECT\n";

@@ -2,51 +2,65 @@ using System.Text;
 
 namespace A2lEditor.Core.Serialization;
 
-public static class StringLiteralEscaper
+internal static class StringLiteralEscaper
 {
-    /// Escape special characters for A2L string literal output.
-    /// A2L lexer (Asap131Lexer.ReadString) only recognizes \ and " as
-    /// escape-prefix sequences (\ → skip backslash, keep next char).
-    /// Control characters (\n, \r, \t) are NOT interpreted as escapes by
-    /// the lexer, so this escaper does NOT emit them — it passes real
-    /// control characters through for multi-line string support.
-    /// Order matters: escape backslash FIRST to avoid double-escaping.
+    // S1-T25-fix3（defect B）：转义保真规则与 lexer ReadString 互为镜像——
+    // ASAP2 规范不定义字符串转义，`\`+任意字符 的对子原样保留（不解码、
+    // 不翻倍）。否则真机 571 处含 `\n` 的描述串会被滚雪球：emit `\\n` →
+    // 重解析 `\\n` → 再 emit `\\\\n`。只有"独立"的 `"` 才写成 `\"`
+    //（来源：程序化构造的模型值；源文件里的 `\"` 已带反斜杠成对保留）。
+    // 控制字符（真实换行等）不经转义直接通过——lexer 原生支持多行字符串。
+
+    /// <summary>Escape a string for A2L output. Pair-copy rule: see class comment.</summary>
     public static string Escape(string s)
     {
         if (s is null) throw new ArgumentNullException(nameof(s));
         if (s.Length == 0) return s;
 
         var sb = new StringBuilder(s.Length + 8);
-        foreach (var c in s)
+        for (int i = 0; i < s.Length; i++)
         {
-            switch (c)
+            char c = s[i];
+            if (c == '\\' && i + 1 < s.Length)
             {
-                case '\\': sb.Append("\\\\"); break;
-                case '"':  sb.Append("\\\""); break;
-                default:   sb.Append(c); break;
+                sb.Append(c);
+                sb.Append(s[i + 1]);
+                i++;
+            }
+            else if (c == '"')
+            {
+                sb.Append("\\\"");
+            }
+            else
+            {
+                sb.Append(c);
             }
         }
         return sb.ToString();
     }
 
-    /// Emit a multi-line string literal directly to a TextWriter, preserving real
-    /// newlines (\n) instead of escaping them (sibling of Escape). Used for
-    /// comment fields where multi-line emit is the v0.6 spec choice. Quotes and
-    /// backslashes are still escaped; CR is skipped to handle Windows line endings.
+    /// <summary>
+    /// Emit a multi-line string literal directly to a TextWriter (sibling of Escape).
+    /// Pair-copy rule identical to Escape; CR is skipped to handle Windows line
+    /// endings; real newlines pass through for multi-line string support.
+    /// </summary>
     public static void EmitMultiLine(TextWriter sw, string? s)
     {
         if (string.IsNullOrEmpty(s)) return;
         sw.Write('"');
-        foreach (var ch in s)
+        for (int i = 0; i < s.Length; i++)
         {
-            switch (ch)
+            char ch = s[i];
+            if (ch == '\\' && i + 1 < s.Length)
             {
-                case '"':  sw.Write("\\\""); break;
-                case '\\': sw.Write("\\\\"); break;
-                case '\n': sw.Write('\n'); break;     // 真实换行 (vs Escape 写 \\n)
-                case '\r': break;                     // skip CR (Windows line endings)
-                default:  sw.Write(ch); break;
+                sw.Write(ch);
+                sw.Write(s[i + 1]);
+                i++;
             }
+            else if (ch == '"') sw.Write("\\\"");
+            else if (ch == '\n') sw.Write('\n');   // 真实换行（多行注释支持）
+            else if (ch == '\r') { }               // skip CR (Windows line endings)
+            else sw.Write(ch);
         }
         sw.Write('"');
     }

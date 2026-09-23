@@ -1,11 +1,12 @@
 using System.Collections.ObjectModel;
+using System.Text;
 using System.IO;
 using A2lEditor.App;
 using A2lEditor.App.ViewModels;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
 using A2lEditor.Core.Services;
-using A2lEditor.Reuse;
+using A2lEditor.Core.Addressing;
 using FluentAssertions;
 using Moq;
 using Xunit;
@@ -160,7 +161,7 @@ public partial class MainWindowViewModelTests
     {
         var dialog = new Mock<IDialogService>();
         var vm = new MainWindowViewModel(dialog.Object);
-        vm.RecentFiles.Add(new A2lEditor.Core.RecentFiles.RecentFileEntry("C:\\test.a2l", DateTime.UtcNow));
+        vm.RecentFiles.Add(new A2lEditor.App.RecentFiles.RecentFileEntry("C:\\test.a2l", DateTime.UtcNow));
 
         vm.ClearRecentCommand.Execute(null);
 
@@ -290,7 +291,8 @@ public partial class MainWindowViewModelTests
             Modules = new[] { ParseDoc(SimpleDocText).Modules[0] with
             {
                 Measurements = new[] { ParseDoc(SimpleDocText).Modules[0].Measurements[0]
-                    with { EcuAddress = 0xABCDUL, EcuAddressText = null } }
+                    // S1-T11: 编辑必须走显式入口清 SourceText，否则原文短路挡住语义 emit。
+                    .WithEditedAddress(0xABCDUL) }
             }}
         };
         mapSvc.Setup(s => s.LoadMapSymbols(@"C:\map\test.map")).Returns(Array.Empty<MapSymbol>());
@@ -305,6 +307,62 @@ public partial class MainWindowViewModelTests
         vm.ApplyMapCommand.Execute(null);
 
         vm.RawText.Should().Contain("ECU_ADDRESS 0xABCD");
+    }
+
+    [Fact]
+    public void ApplyMap_Success_ReportsCounts_AndMarksDirty()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.OpenMapFile()).Returns(@"C:\map\test.map");
+        mockDlg.Setup(d => d.Confirm("Apply MAP", It.IsAny<string>())).Returns(true);
+        var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
+        var appliedDoc = ParseDoc(SimpleDocText) with
+        {
+            HasSemanticEdits = true,
+            Modules = new[] { ParseDoc(SimpleDocText).Modules[0] with
+            {
+                Measurements = new[] { ParseDoc(SimpleDocText).Modules[0].Measurements[0]
+                    .WithEditedAddress(0xABCDUL) }
+            }}
+        };
+        mapSvc.Setup(s => s.LoadMapSymbols(@"C:\map\test.map")).Returns(Array.Empty<MapSymbol>());
+        mapSvc.Setup(s => s.ValidateCoverage(It.IsAny<IReadOnlyList<MapSymbol>>(), It.IsAny<A2lDocument>()))
+            .Returns(new MapCoverageReport(1, 1, 0, Array.Empty<string>()));
+        mapSvc.Setup(s => s.ApplyAddresses(It.IsAny<A2lDocument>(), It.IsAny<IReadOnlyList<MapSymbol>>(),
+                It.IsAny<MapApplyOptions>()))
+            .Returns(new MapApplyResult(1, 0, Array.Empty<string>(), appliedDoc));
+
+        var vm = new MainWindowViewModel(mockDlg.Object, mapSvc.Object);
+        vm.RawText = SimpleDocText;
+        vm.ApplyMapCommand.Execute(null);
+
+        // S1-T25-fix3（defect C）：结果必须可见——含 0 skipped 的明细，且标脏。
+        vm.StatusMessage.Should().Contain("1 updated").And.Contain("0 skipped");
+        vm.IsDirty.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ApplyMap_ZeroUpdated_SaysSoExplicitly_AndDoesNotTouchText()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.OpenMapFile()).Returns(@"C:\map\test.map");
+        mockDlg.Setup(d => d.Confirm("Apply MAP", It.IsAny<string>())).Returns(true);
+        var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
+        mapSvc.Setup(s => s.LoadMapSymbols(@"C:\map\test.map")).Returns(Array.Empty<MapSymbol>());
+        mapSvc.Setup(s => s.ValidateCoverage(It.IsAny<IReadOnlyList<MapSymbol>>(), It.IsAny<A2lDocument>()))
+            .Returns(new MapCoverageReport(0, 0, 1, Array.Empty<string>()));
+        mapSvc.Setup(s => s.ApplyAddresses(It.IsAny<A2lDocument>(), It.IsAny<IReadOnlyList<MapSymbol>>(),
+                It.IsAny<MapApplyOptions>()))
+            .Returns(new MapApplyResult(0, 5, new[] { "MEASUREMENT X not in MAP" }, ParseDoc(SimpleDocText)));
+
+        var vm = new MainWindowViewModel(mockDlg.Object, mapSvc.Object);
+        vm.RawText = SimpleDocText;
+        vm.ApplyMapCommand.Execute(null);
+
+        // "看起来成功其实啥也没改"必须明示；文本保持原样、不标脏。
+        vm.StatusMessage.Should().Contain("0 updated");
+        vm.RawText.Should().Be(SimpleDocText);
+        vm.IsDirty.Should().BeFalse();
     }
 
     [Fact]
@@ -433,5 +491,56 @@ public partial class MainWindowViewModelTests
         vm.IsDirty = true;
 
         vm.ConfirmClose().Should().BeTrue();
+    }
+    // ====================================================================
+    //  S1-fix5a F1: VM 存盘路径必须保真源文件的编码/BOM 形态
+    //  （Save/SaveAs 重解析 RawText 后 SourceEncoding/SourceHasBom 丢失的既有缺口）
+    // ====================================================================
+
+    [Fact]
+    public async Task Save_KeepsUtf8Bom_FromSourceFile()
+    {
+        var dialog = new Mock<IDialogService>();
+        var tempFile = Path.Combine(Path.GetTempPath(), "a2l-bom-utf8-" + Guid.NewGuid().ToString("N") + ".a2l");
+        await File.WriteAllTextAsync(tempFile, SimpleDocText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        dialog.Setup(d => d.OpenA2lFile()).Returns(tempFile);
+        var vm = new MainWindowViewModel(dialog.Object);
+        try
+        {
+            await vm.OpenCommand.ExecuteAsync(null);
+            vm.SaveCommand.Execute(null);
+
+            var bytes = await File.ReadAllBytesAsync(tempFile);
+            bytes.Should().StartWith(new byte[] { 0xEF, 0xBB, 0xBF },
+                "带 BOM 的 UTF-8 源经 VM 存盘后 BOM 不得丢失");
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public async Task Save_KeepsUtf16Encoding_FromSourceFile()
+    {
+        var dialog = new Mock<IDialogService>();
+        var tempFile = Path.Combine(Path.GetTempPath(), "a2l-utf16-" + Guid.NewGuid().ToString("N") + ".a2l");
+        await File.WriteAllTextAsync(tempFile, SimpleDocText, Encoding.Unicode);
+        dialog.Setup(d => d.OpenA2lFile()).Returns(tempFile);
+        var vm = new MainWindowViewModel(dialog.Object);
+        try
+        {
+            await vm.OpenCommand.ExecuteAsync(null);
+            vm.SaveCommand.Execute(null);
+
+            var bytes = await File.ReadAllBytesAsync(tempFile);
+            bytes.Should().StartWith(new byte[] { 0xFF, 0xFE },
+                "UTF-16 LE 源经 VM 存盘后不得被 UTF-8 化");
+            Encoding.Unicode.GetString(bytes).Should().Contain("/begin PROJECT");
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
     }
 }

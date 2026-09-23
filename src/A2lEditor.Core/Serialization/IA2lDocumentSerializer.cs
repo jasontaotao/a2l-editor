@@ -5,7 +5,7 @@ namespace A2lEditor.Core.Serialization;
 /// <summary>
 /// Serializes <see cref="A2lDocument"/> to/from JSON and XML.
 /// </summary>
-public interface IA2lDocumentSerializer
+internal interface IA2lDocumentSerializer
 {
     /// <summary>Serialize document to indented JSON.</summary>
     string SerializeToJson(A2lDocument doc);

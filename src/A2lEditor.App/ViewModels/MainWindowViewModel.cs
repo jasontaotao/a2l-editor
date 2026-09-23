@@ -2,12 +2,12 @@ using System.Collections.ObjectModel;
 using System.IO;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
-using A2lEditor.Core.RecentFiles;
+using A2lEditor.App.RecentFiles;
 using A2lEditor.Core.Serialization;
 using A2lEditor.Core.Services;
 using A2lEditor.Core.Skeleton;
 using A2lEditor.Core.Validation;
-using A2lEditor.Reuse;
+using A2lEditor.Core.Addressing;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -18,6 +18,11 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly IDialogService _dialog;
     private readonly RecentFilesStore _recentStore;
     private readonly IMapAlignmentService _mapService;
+
+    // S1-fix5a: 加载时实测的源文件编码/BOM 形态——Save/SaveAs 重解析后必须贴回 doc，
+    // 否则写盘恒走 UTF-8 无 BOM（带 BOM 的 UTF-8 或 UTF-16 源编辑后存盘即失真）。
+    private string? _sourceEncodingWebName;
+    private bool _sourceHasBom;
 
     [ObservableProperty] private string _filePath = "";
     [ObservableProperty] private string _title = "a2l-editor — (no file)";
@@ -70,10 +75,22 @@ public partial class MainWindowViewModel : ObservableObject
                 "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
+        // S1-fix5a: 重解析产物贴回加载时实测的编码/BOM 形态（必须在 SaveGuard 之前一次贴齐），
+        // 否则 WriteToFile 恒走 UTF-8 无 BOM，带 BOM/UTF-16 源存盘即失真。
+        var doc = result.Value with { SourceEncoding = _sourceEncodingWebName, SourceHasBom = _sourceHasBom };
+        // S1-T12（spec §9 唯一严重性升级）：存盘前拦截——emit→重解析指纹比对
+        // 不等价就不写盘（宁可误报也不许静默改坏用户文件），差异行进错误窗。
+        if (!SaveGuard.Verify(doc, out var saveGuardDiff))
+        {
+            _dialog.ShowError("Cannot save",
+                "SaveGuard refused to write: emitted output does not match the model.\n" +
+                string.Join("\n", saveGuardDiff));
+            return;
+        }
         // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框
         try
         {
-            new A2lDocumentWriter().WriteToFile(result.Value, FilePath);
+            new A2lDocumentWriter().WriteToFile(doc, FilePath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -137,6 +154,8 @@ public partial class MainWindowViewModel : ObservableObject
         ModuleSummary = "";
         StatusMessage = "New file";
         ParseErrors.Clear();
+        _sourceEncodingWebName = null;
+        _sourceHasBom = false;
     }
 
     /// <summary>Save the current text to <paramref name="path"/> and adopt it as the file path.</summary>
@@ -151,10 +170,21 @@ public partial class MainWindowViewModel : ObservableObject
                 "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
+        // S1-fix5a: 重解析产物贴回加载时实测的编码/BOM 形态（必须在 SaveGuard 之前一次贴齐）。
+        var doc = result.Value with { SourceEncoding = _sourceEncodingWebName, SourceHasBom = _sourceHasBom };
+        // S1-T12（spec §9 唯一严重性升级）：存盘前拦截——emit→重解析指纹比对
+        // 不等价就不写盘（宁可误报也不许静默改坏用户文件），差异行进错误窗。
+        if (!SaveGuard.Verify(doc, out var saveGuardDiff))
+        {
+            _dialog.ShowError("Cannot save",
+                "SaveGuard refused to write: emitted output does not match the model.\n" +
+                string.Join("\n", saveGuardDiff));
+            return;
+        }
         // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框
         try
         {
-            new A2lDocumentWriter().WriteToFile(result.Value, path);
+            new A2lDocumentWriter().WriteToFile(doc, path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -197,10 +227,39 @@ public partial class MainWindowViewModel : ObservableObject
 
             var result = _mapService.ApplyAddresses(doc, symbols, new MapApplyOptions(false, false, null));
             if (result.NewDocument is null) return;
-            var writer = new A2lDocumentWriter();
-            using var sw = new StringWriter();
-            writer.WriteToString(result.NewDocument, sw);
-            RawText = sw.ToString();
+
+            // S1-T25-fix3（defect C）："看起来成功其实啥也没改"必须明示。
+            if (result.UpdatedCount == 0)
+            {
+                StatusMessage = $"MAP applied: 0 updated, {result.SkippedCount} skipped";
+                return;
+            }
+
+            // S1-T25-fix3：优先外科手术补丁——只改 ECU_ADDRESS token 行，其余字节
+            // 逐字不动（全文件语义重排已实测摧毁真机排版，§4.8 保真优先）。
+            // 补丁无法安全落位时回退语义 emit（defect A/B 修复后该路径也按真机
+            // 书写序多行输出且保留转义）。
+            string newText;
+            // S1-fix7：外科补丁不可行时先试行级补丁（仅重写被编辑块行区间，
+            // 其余行逐字保留），仍不可行才回退全文件语义 emit。
+            var patched = MapTextPatcher.TryPatch(doc, result.AppliedUpdates)
+                ?? (A2lDocumentWriter.TryEmitWithLinePatches(result.NewDocument, out var linePatched)
+                    ? linePatched
+                    : null);
+            if (patched is not null)
+            {
+                newText = patched;
+            }
+            else
+            {
+                var writer = new A2lDocumentWriter();
+                using var sw = new StringWriter();
+                writer.WriteToString(result.NewDocument, sw);
+                newText = sw.ToString();
+            }
+            RawText = newText;
+            IsDirty = true;
+            StatusMessage = $"MAP applied: {result.UpdatedCount} updated, {result.SkippedCount} skipped";
         }
         catch (FileNotFoundException ex)
         {
@@ -294,10 +353,11 @@ public partial class MainWindowViewModel : ObservableObject
     {
         string text;
         string encodingWebName;
+        bool hasBom;
         ParseResult<A2lDocument> result;
         try
         {
-            (text, encodingWebName) = await A2lTextFileReader.ReadTextAsync(path);
+            (text, encodingWebName, hasBom) = await A2lTextFileReader.ReadTextAsync(path);
             result = await Asap131Parser.ParseTextAsync(text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -308,7 +368,7 @@ public partial class MainWindowViewModel : ObservableObject
         }
         var doc = result.Value is null
             ? null
-            : result.Value with { SourceEncoding = encodingWebName };
+            : result.Value with { SourceEncoding = encodingWebName, SourceHasBom = hasBom };
         UpdateParseErrors(result);
         if (result.HasFatalErrors || doc is null)
         {
@@ -316,6 +376,8 @@ public partial class MainWindowViewModel : ObservableObject
                 result.Errors.Select(e => $"L{e.Line}: {e.Message}")));
             return;
         }
+        _sourceEncodingWebName = encodingWebName;
+        _sourceHasBom = hasBom;
         FilePath = path;
         RawText = doc.RawText;
         Title = $"a2l-editor — {Path.GetFileName(path)}";

@@ -29,9 +29,9 @@ The following functionality is implemented and covered by the current test suite
 - **Full menu (Edit / View / Tools / Help)** — 5 top-level menus with 20 sub-items (File: 6 + Edit: 7 + View: 4 + Tools: 2 + Help: 1). Undo/Redo via AvalonEdit UndoStack, Find via AvalonEdit SearchPanel. Format is stub-only ("Not implemented in v0.7"). Closes 1 v0.6 deferred item.
 - **Debounce tree rebuild on text change** — `DispatcherTimer(200ms)` prevents excessive tree rebuilds when typing rapidly; tree rebuilds once after 200ms of no further text changes. Closes 1 v0.6 deferred item.
 - **`UtfUnknown` BOM detection at file open** — `A2lDocument.LoadFromFile` auto-detects UTF-8 / UTF-16 LE/BE / UTF-32 via UtfUnknown NuGet; ASCII upgrades to UTF-8; BOM stripped before parser handoff to keep `RawText` BOM-free. Closes 1 v0.7 deferred item.
-- **Coverage threshold enforcement** — `coverlet.collector` produces Cobertura XML; `CoberturaReport` parser + `verify-coverage.ps1` enforces 80% line / 70% branch gate. Pre-commit hook at `scripts/pre-commit` runs the gate before every commit. Closes 1 v0.7 deferred item.
+- **Coverage threshold enforcement** — `coverlet.collector` produces Cobertura XML; `CoberturaReport` parser + `verify-coverage.ps1` enforces 80% line / 70% branch gate. Pre-commit hook ships at `scripts/pre-commit` (install once — see "Pre-commit hook" below); after installation it runs the gate before every commit. Closes 1 v0.7 deferred item.
 - **Byte-for-byte round-trip fidelity** — `A2lDocumentWriter` prioritizes `doc.RawText` emit when the parser ran on the same file; 1:1 read→save preserves the original source byte-for-byte (no whitespace / comment / format drift). Closes 1 v0.7 deferred item.
-- **`A2lEditor.Reuse` linked-source wrapper** — 3 `.cs` files linked from legacy `A2L_UpdateProj/` (`MapSymbolTable` + `MapFormatDetector` + ELF format delegation via ELFSharp 2.17.3); closes the 6-version "MAP/ELF alignment" zombie deferred from v0.1 spec 3.3. Legacy project frozen, zero modifications.
+- **MAP/ELF 地址对齐（原 `A2lEditor.Reuse`）** — `MapSymbolTable` + `MapFormatDetector` + ELF 读取（ELFSharp 2.17.3），S1-T2 起并入 `A2lEditor.Core` 的 `Addressing/`；`A2lEditor.Reuse` 工程已删除，旧源 vendor 进 `Addressing/Legacy/`（当前状态，历史条目仅此一处保留于下方 v0.21 变更记录）。
 - **CLI `map <dump-symbols|update|validate>` commands** — batch ECU address updates from MAP/ELF files. Default dry-run, optional `--backup`, `--output`. Supports IAR / HighTech / GCC / ELF32 formats via legacy `MapFormatDetector`.
 - **WPF `Tools > Apply MAP...` menu entry** — interactive MAP apply with coverage preview dialog (matched/missing/extra counts) and confirm prompt before write.
 - **Structured A2L diff** — `a2l-editor diff compare <file1> <file2>` CLI command for structural comparison of two `.a2l` files. Uses C# record equality for block-level name-based matching; detects Added/Removed/Modified/Unchanged blocks with field-level detail via `A2lDiffService`. Supports `--brief` and `--unchanged` flags.
@@ -52,11 +52,12 @@ The following functionality is implemented and covered by the current test suite
 
 ## Tests
 
-296 passing + 0 skip across 4 test projects:
+499 passing + 0 skip across 5 test projects (S1-T25 时点):
 
-- `A2lEditor.Core.Tests` — 203 (v0.21 Batch B adds 31 data-correctness tests; Batch C adds HasSemanticEdits invariant tests; Batch C2 adds async loading + three-way merge tests)
+- `A2lEditor.Core.Tests` — 383 (S1 全程扩展：`PublicSurfaceGuardTests` 反射守卫锁定 **N = 107** 公开面、XCP IF_DATA 解析、A2ML 对账、ValueContract/AcquisitionPlan、快照与第二基线；RecentFiles store tests moved to App.Tests with the type)
 - `A2lEditor.Cli.Tests` — 20 (Batch C unifies exit codes 0/1/2; C2 adds `merge threeway` tests)
-- `A2lEditor.App.Tests` — 67 (v0.21: 13 UI-wiring regression tests + merge-dialog/export/apply-map/format/close-prompt + async open/IO-error-dialog tests)
+- `A2lEditor.App.Tests` — 76 (v0.21: 13 UI-wiring regression tests + merge-dialog/export/apply-map/format/close-prompt + async open/IO-error-dialog tests; S1-T7 移入 9 个 RecentFiles store tests)
+- `A2lEditor.Excel.Tests` — 14 (S1-T6 新增工程)
 - `A2lEditor.IntegrationTests` — 6
 
 ## Deferred to v1.0+
@@ -80,7 +81,7 @@ The following are intentionally not claimed as v0.20 functionality:
 # Build
 dotnet build a2l-editor.sln -c Release
 
-# Run all tests (296 PASS + 0 SKIP expected)
+# Run all tests (499 PASS + 0 SKIP expected)
 dotnet test a2l-editor.sln --nologo
 
 # Launch the WPF GUI
@@ -94,14 +95,13 @@ A self-contained Windows x64 executable (~65 MB) is produced at `publish/a2l-edi
 
 ## Pre-commit hook (coverage gate)
 
-Install the coverage-gate pre-commit hook to fail commits that drop line coverage below 80% or branch coverage below 70%:
+The hook is **not installed automatically** — run the install command once per clone. After installation it runs the full test suite and the coverage gate before every commit, blocking commits that drop line coverage below 80% or branch coverage below 70% (thresholds from `docs/superpowers/coverage-config.json`, measured on the `A2lEditor.Core.Tests` report):
 
-```bash
-cp scripts/pre-commit .git/hooks/pre-commit
-chmod +x .git/hooks/pre-commit
+```powershell
+Copy-Item scripts\pre-commit .git\hooks\pre-commit
 ```
 
-The hook invokes `scripts/verify-coverage.ps1` against the most recent `coverage.cobertura.xml` produced by `dotnet test --collect:"XPlat Code Coverage"`. Skip with `git commit --no-verify` when needed.
+The hook runs `dotnet test a2l-editor.sln` (all test projects, incl. Cli.Tests) and then enforces `scripts/verify-coverage.ps1` against the `TestResults/hook-core/*/coverage.cobertura.xml` report. Skip with `git commit --no-verify` when needed.
 
 # Validate an A2L file with the CLI
 dotnet run --project src/A2lEditor.Cli -- validate samples/BmsModel.a2l
@@ -113,11 +113,14 @@ CLI exit codes (v0.21 C2 unified): `0` = success with nothing to report; `1` = o
 
 See [docs/architecture.md](docs/architecture.md) for the high-level architecture and the [Plan v0.1.1 architecture section](docs/superpowers/plans/2026-07-16-a2l-editor-v0-1-1.md#task-19-readme-docs-tag--revised-honest-scope).
 
-- `src/A2lEditor.Core` — parser, model, serializer, and validator.
-- `src/A2lEditor.App` — WPF GUI shell.
+- `src/A2lEditor.Core` — package `PeakCan.ASAP2`（0.1.0，本地源 D:\nuget-local）: parser, model, validator, writer, diff/merge, MAP/ELF alignment（`Addressing/`），XCP IF_DATA 模型（`IfData/`），解码链（`Layout/`）。消费方式见 [docs/package-consumers.md](docs/package-consumers.md)。
+- `src/A2lEditor.Excel` — package `PeakCan.ASAP2.Excel`（S1-T6 拆出，0.1.0 同发本地源）：Excel ↔ A2L skeleton import/export。
+- `src/A2lEditor.App` — WPF GUI shell（recent-files store 在 S1-T7 从 Core 移入 App）。
 - `src/A2lEditor.Cli` — CLI validation command.
 - `tests/` — unit and integration tests.
 - `samples/` — sample A2L files.
+
+**公开面合同（S1-T7）**：`A2lEditor.Core` 的公开类型已收口至实测 **N = 107** 并由 `tests/A2lEditor.Core.Tests/Architecture/PublicSurfaceGuardTests.cs` 反射守卫逐名锁定（spec §3 决定 1）。新增公开类型必须同时更新守卫名单与 N。
 
 ## Plans
 

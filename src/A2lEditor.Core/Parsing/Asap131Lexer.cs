@@ -3,7 +3,7 @@ using System.Text;
 
 namespace A2lEditor.Core.Parsing;
 
-public enum TokenKind
+internal enum TokenKind
 {
     Keyword,        // /begin /end ASAP2_VERSION
     Identifier,     // PROJECT MODULE MEASUREMENT 等
@@ -13,13 +13,15 @@ public enum TokenKind
     Eof
 }
 
-public sealed record Token(
+internal sealed record Token(
     TokenKind Kind,
     string Text,
     int Line,
-    int Column);
+    int Column,
+    int StartOffset,
+    int EndOffset);
 
-public sealed class Asap131Lexer
+internal sealed class Asap131Lexer
 {
     private static readonly HashSet<string> Keywords = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -61,7 +63,7 @@ public sealed class Asap131Lexer
             if (_pos >= _text.Length) break;
             tokens.Add(NextToken());
         }
-        tokens.Add(new Token(TokenKind.Eof, "", _line, _col));
+        tokens.Add(new Token(TokenKind.Eof, "", _line, _col, _pos, _pos));
         return tokens;
     }
 
@@ -108,20 +110,22 @@ public sealed class Asap131Lexer
 
     private Token NextToken()
     {
+        // S1-T25-fix: 每个 token 记录原文绝对偏移，供高亮分类器直接定位（原 IndexOf 反查在转义串处失配）。
+        int startOffset = _pos;
         char c = _text[_pos];
         int startLine = _line, startCol = _col;
-        if (c == '"') return ReadString(startLine, startCol);
+        if (c == '"') return ReadString(startOffset, startLine, startCol);
         if (char.IsDigit(c) || (c == '0' && _pos + 1 < _text.Length &&
                                 (_text[_pos + 1] == 'x' || _text[_pos + 1] == 'X'))
             || ((c == '-' || c == '+') && _pos + 1 < _text.Length
                 && char.IsDigit(_text[_pos + 1])))
-            return ReadNumber(startLine, startCol);
+            return ReadNumber(startOffset, startLine, startCol);
         if (c == '(' || c == ')' || c == ',' || c == '[' || c == ']')
-            return ReadSymbol(startLine, startCol);
-        return ReadIdentifierOrKeyword(startLine, startCol);
+            return ReadSymbol(startOffset, startLine, startCol);
+        return ReadIdentifierOrKeyword(startOffset, startLine, startCol);
     }
 
-    private Token ReadString(int line, int col)
+    private Token ReadString(int startOffset, int line, int col)
     {
         var sb = new StringBuilder();
         Advance(false); // consume opening "
@@ -129,6 +133,11 @@ public sealed class Asap131Lexer
         {
             if (_text[_pos] == '\\' && _pos + 1 < _text.Length)
             {
+                // S1-T25-fix3（defect B）：ASAP2 规范不定义字符串转义——`\`+字符
+                // 整对逐字保留（不解码、不吞反斜杠）。旧行为丢 `\` 会把真机 571 处
+                // 含 `\n` 的描述串写坏（语义 emit 路径）。与 StringLiteralEscaper
+                // 的 pair-copy 规则互为镜像，保证语义 emit 往返逐字节稳定。
+                sb.Append(_text[_pos]);
                 sb.Append(_text[_pos + 1]);
                 AdvanceChars(2);
             }
@@ -139,10 +148,10 @@ public sealed class Asap131Lexer
             }
         }
         if (_pos < _text.Length) Advance(false); // consume closing "
-        return new Token(TokenKind.StringLiteral, sb.ToString(), line, col);
+        return new Token(TokenKind.StringLiteral, sb.ToString(), line, col, startOffset, _pos);
     }
 
-    private Token ReadNumber(int line, int col)
+    private Token ReadNumber(int startOffset, int line, int col)
     {
         var sb = new StringBuilder();
         if (_text[_pos] == '0' && _pos + 1 < _text.Length &&
@@ -165,17 +174,17 @@ public sealed class Asap131Lexer
                 sb.Append(_text[_pos]); Advance(false);
             }
         }
-        return new Token(TokenKind.Number, sb.ToString(), line, col);
+        return new Token(TokenKind.Number, sb.ToString(), line, col, startOffset, _pos);
     }
 
-    private Token ReadSymbol(int line, int col)
+    private Token ReadSymbol(int startOffset, int line, int col)
     {
         char c = _text[_pos];
         Advance(false);
-        return new Token(TokenKind.Symbol, c.ToString(), line, col);
+        return new Token(TokenKind.Symbol, c.ToString(), line, col, startOffset, _pos);
     }
 
-    private Token ReadIdentifierOrKeyword(int line, int col)
+    private Token ReadIdentifierOrKeyword(int startOffset, int line, int col)
     {
         var sb = new StringBuilder();
         while (_pos < _text.Length && !char.IsWhiteSpace(_text[_pos]) &&
@@ -188,7 +197,7 @@ public sealed class Asap131Lexer
         string text = sb.ToString();
         var kind = Keywords.Contains(text) ? TokenKind.Keyword : TokenKind.Identifier;
         // 注意: 数据类型作为 Identifier 返回（parser 阶段类型化）
-        return new Token(kind, text, line, col);
+        return new Token(kind, text, line, col, startOffset, _pos);
     }
 
     private static bool IsHexDigit(char c) =>

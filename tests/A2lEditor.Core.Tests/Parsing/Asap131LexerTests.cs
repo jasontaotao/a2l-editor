@@ -20,8 +20,8 @@ public sealed class Asap131LexerTests
     {
         var tokens = new Asap131Lexer("/begin PROJECT").Tokenize();
 
-        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.Keyword, "/begin", 1, 1));
-        tokens[1].Should().BeEquivalentTo(new Token(TokenKind.Keyword, "PROJECT", 1, 8));
+        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.Keyword, "/begin", 1, 1, 0, 6));
+        tokens[1].Should().BeEquivalentTo(new Token(TokenKind.Keyword, "PROJECT", 1, 8, 7, 14));
     }
 
     [Fact]
@@ -29,7 +29,7 @@ public sealed class Asap131LexerTests
     {
         var tokens = new Asap131Lexer("\"BMS Model\"").Tokenize();
 
-        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.StringLiteral, "BMS Model", 1, 1));
+        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.StringLiteral, "BMS Model", 1, 1, 0, 11));
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class Asap131LexerTests
     {
         var tokens = new Asap131Lexer("0x1A").Tokenize();
 
-        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.Number, "0x1A", 1, 1));
+        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.Number, "0x1A", 1, 1, 0, 4));
     }
 
     [Fact]
@@ -68,7 +68,7 @@ public sealed class Asap131LexerTests
         // 同一行后续 token 的 Line 被虚增。
         var tokens = new Asap131Lexer("A 0x1A B").Tokenize();
 
-        tokens[2].Should().BeEquivalentTo(new Token(TokenKind.Identifier, "B", 1, 8));
+        tokens[2].Should().BeEquivalentTo(new Token(TokenKind.Identifier, "B", 1, 8, 7, 8));
     }
 
     [Fact]
@@ -78,7 +78,7 @@ public sealed class Asap131LexerTests
         // 不记账，紧跟 "/*" 的换行丢失 → PROJECT 被算到第 3 行（真实第 4 行）。
         var tokens = new Asap131Lexer("/*\na\nb */\nPROJECT").Tokenize();
 
-        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.Keyword, "PROJECT", 4, 1));
+        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.Keyword, "PROJECT", 4, 1, 10, 17));
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class Asap131LexerTests
     {
         var tokens = new Asap131Lexer("/* hi */ PROJECT").Tokenize();
 
-        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.Keyword, "PROJECT", 1, 10));
+        tokens[0].Should().BeEquivalentTo(new Token(TokenKind.Keyword, "PROJECT", 1, 10, 9, 16));
     }
 
     [Fact]
@@ -95,6 +95,6 @@ public sealed class Asap131LexerTests
         // A2L 源文: "a\"b" X —— 转义引号不应产生虚假换行。
         var tokens = new Asap131Lexer("\"a\\\"b\" X").Tokenize();
 
-        tokens[1].Should().BeEquivalentTo(new Token(TokenKind.Identifier, "X", 1, 8));
+        tokens[1].Should().BeEquivalentTo(new Token(TokenKind.Identifier, "X", 1, 8, 7, 8));
     }
 }

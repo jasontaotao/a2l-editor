@@ -85,7 +85,7 @@ public class A2lDocumentSerializerTests
         m.Characteristics[0].Name.Should().Be("Gain");
         m.CompuMethods.Should().HaveCount(1);
         m.CompuMethods[0].Name.Should().Be("CM_Linear");
-        m.CompuMethods[0].CoeffA.Should().Be(1.0);
+        m.CompuMethods[0].Conversion.Should().Be(new RatFuncConversion(1.0, 0.0, 0.0, 0.0, 0.0, 0.0), "S1-T20：JSON 多态往返保 kind 与字段");
         m.RecordLayouts.Should().HaveCount(1);
         m.RecordLayouts[0].Name.Should().Be("Scalar_UBYTE");
         m.RecordLayouts[0].Entries.Should().HaveCount(1);
@@ -188,6 +188,39 @@ public class A2lDocumentSerializerTests
         back.Modules[0].ModPar.Should().Be("ModPar value");
     }
 
+    // S1-fix5b: 源版本文本与前导内容随序列化往返（JSON 走 record 自动映射，
+    // 这里锁 XML 手工树不丢字段）。
+    [Fact]
+    public void XmlRoundTrip_SourceVersionTextAndPreamble_RoundTrip()
+    {
+        var doc = DiffFixtures.DocWith() with
+        {
+            SourceVersionText = "40",
+            SourcePreamble = "// CANAPE header\n\n"
+        };
+
+        var xml = Serializer.SerializeToXml(doc);
+        var back = Serializer.DeserializeFromXml(xml);
+
+        back.SourceVersionText.Should().Be("40");
+        back.SourcePreamble.Should().Be("// CANAPE header\n\n");
+    }
+
+    [Fact]
+    public void JsonRoundTrip_SourceVersionTextAndPreamble_RoundTrip()
+    {
+        var doc = DiffFixtures.DocWith() with
+        {
+            SourceVersionText = "40",
+            SourcePreamble = "/* lead */\n"
+        };
+
+        var json = Serializer.SerializeToJson(doc);
+        var back = Serializer.DeserializeFromJson(json);
+
+        back.SourceVersionText.Should().Be("40");
+        back.SourcePreamble.Should().Be("/* lead */\n");
+    }
     [Fact]
     public void XmlRoundTrip_ModCommonNullableFields_AreOptional()
     {
@@ -204,3 +237,4 @@ public class A2lDocumentSerializerTests
         mc!.AlignmentOffset.Should().BeNull();
     }
 }
+
