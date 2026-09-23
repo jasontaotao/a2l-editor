@@ -1,5 +1,6 @@
 using System.Linq;
 using A2lEditor.Core.Model;
+using A2lEditor.Core.Parsing;
 using A2lEditor.Core.Serialization;
 using A2lEditor.Core.Tests.Samples;
 using FluentAssertions;
@@ -130,6 +131,73 @@ public class SaveGuardTests
         SaveGuard.Verify(edited, out var diff).Should().BeTrue(string.Join("\n", diff));
     }
 
+    // ------------------------------------------------------------------
+    // S1-fix6：PROJECT 级字段指纹（评审发现）。此前指纹只含 module 级计数，
+    // "仅 PROJECT 无 module" 的文档在语义 emit 丢 HEADER/项目注释/MOD_COMMON
+    // 时 Verify 仍为 True——存盘静默丢内容。
+    // ------------------------------------------------------------------
+    private const string ProjectOnlyDocText =
+        "/begin PROJECT P \"project comment\"\n" +
+        " /begin HEADER \"header comment\"\n" +
+        " /end HEADER\n" +
+        " /begin MOD_COMMON \"mc\" BYTE_ORDER MSB_LAST\n" +
+        " /end MOD_COMMON\n" +
+        " /begin FUNCTION \"f\" \"d\"\n" +
+        " /end FUNCTION\n" +
+        "/end PROJECT\n";
+
+    /// <summary>PROJECT-only 文档（无 MODULE），清 RawText 走语义 emit 路径。</summary>
+    private static A2lDocument ProjectOnlyDocument()
+    {
+        var doc = Asap131Parser.ParseText(ProjectOnlyDocText).Value!;
+        return doc with { RawText = "", HasSemanticEdits = true };
+    }
+
+    /// <summary>模拟"emit 忘了写 HEADER 块"的缺陷实现。</summary>
+    private sealed class DropsHeaderEmitter : IA2lEmitter
+    {
+        public string EmitToString(A2lDocument d)
+        {
+            var text = new A2lDocumentWriter().EmitToString(d);
+            var start = text.IndexOf("/begin HEADER", StringComparison.Ordinal);
+            if (start < 0) return text;
+            var end = text.IndexOf("/end HEADER", start, StringComparison.Ordinal)
+                      + "/end HEADER".Length;
+            return text.Remove(start, end - start);
+        }
+    }
+
+    [Fact]
+    public void ProjectOnlyDocument_DroppedHeader_IsBlocked()
+    {
+        // 语义 emit 丢 HEADER（HeaderComment）⇒ 重解析后字段为空 ⇒ 指纹必须现形。
+        SaveGuard.Verify(ProjectOnlyDocument(), new DropsHeaderEmitter(), out _)
+            .Should().BeFalse("PROJECT 级 HEADER 丢失必须在存盘前被拦下");
+    }
+
+    [Fact]
+    public void Fingerprint_ProjectLevelFields_AreCovered()
+    {
+        var doc = ProjectOnlyDocument();
+        SaveGuard.Fingerprint(doc with { ProjectComment = "", HeaderComment = "" })
+            .Should().NotBe(SaveGuard.Fingerprint(doc),
+                "ProjectComment/HeaderComment 必须进指纹");
+        SaveGuard.Fingerprint(doc with { ModCommon = null })
+            .Should().NotBe(SaveGuard.Fingerprint(doc),
+                "MOD_COMMON 存在性必须进指纹（null 与空字段形态不可混淆）");
+        SaveGuard.Fingerprint(doc with { ProjectName = "Other" })
+            .Should().NotBe(SaveGuard.Fingerprint(doc),
+                "ProjectName 必须进指纹");
+    }
+
+    [Fact]
+    public void ProjectOnlyDocument_SemanticEmit_RoundTrips_VerifyTrue()
+    {
+        // 防误报：PROJECT-only 文档语义 emit 往返必须放行（指纹补 PROJECT 字段
+        // 后，ProjectName/Comment/HeaderComment/ModCommon 任何往返失真都会在此现形）。
+        SaveGuard.Verify(ProjectOnlyDocument(), out var diff)
+            .Should().BeTrue(string.Join("\n", diff));
+    }
     [Fact]
     public void StaleSourceText_WithMutatedFields_IsBlockedAndNamed()
     {

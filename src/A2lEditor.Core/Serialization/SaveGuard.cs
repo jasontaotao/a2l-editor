@@ -72,6 +72,12 @@ public static class SaveGuard
     // nested AXIS_DESCR — the T9b TotalByteLength chain leans on them.
     // ------------------------------------------------------------------
     internal static string Fingerprint(A2lDocument d) => string.Join("\n",
+        // S1-fix6：PROJECT 级字段入指纹——"仅 PROJECT 无 module" 的文档丢
+        // HEADER/项目注释/MOD_COMMON/项目级未知块时，旧指纹等价判定为瞎。
+        "PROJECT Name/Comment/Header = " +
+            $"{d.ProjectName}|{d.ProjectComment}|{d.HeaderComment}",
+        "PROJECT MOD_COMMON present = " + (d.ModCommon is not null),
+        "PROJECT unknown-block count = " + d.UnknownBlockList.Count,
         "MEASUREMENT count = " + d.Modules.Sum(m => m.Measurements.Count),
         "CHARACTERISTIC count = " + d.Modules.Sum(m => m.Characteristics.Count),
         "MOD_COMMON ByteOrder/DataSize = " +
