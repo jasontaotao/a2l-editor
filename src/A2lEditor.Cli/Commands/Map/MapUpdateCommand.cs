@@ -34,7 +34,10 @@ public static class MapUpdateCommand
             var backup = ctx.ParseResult.GetValueForOption(backupOpt);
             var output = ctx.ParseResult.GetValueForOption(outputOpt);
 
-            if (dryRun && noDryRun)
+            // S1-fix6：--no-dry-run 单独使用必须生效——只有用户显式给出真值 --dry-run
+            // （如 "--dry-run true"）时才视为冲突；默认值触发的 dry-run 不算显式声明。
+            var dryRunResult = ctx.ParseResult.FindResultFor(dryRunOpt);
+            if (dryRunResult is { IsImplicit: false } && dryRun && noDryRun)
             {
                 Console.Error.WriteLine("Cannot combine --dry-run and --no-dry-run.");
                 ctx.ExitCode = 2;
