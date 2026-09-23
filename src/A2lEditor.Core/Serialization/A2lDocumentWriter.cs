@@ -29,7 +29,7 @@ public sealed class A2lDocumentWriter : IA2lEmitter
     // UTF-16/32 源文件不再被转成 UTF-8。UTF-8 路径与所有其余编码（含被 UtfUnknown 对
     // 纯 ASCII 文件误检出的 gb18030）统一回退 UTF-8；两种路径的 BOM 均跟随源文件形态
     // （SourceHasBom，spec §11.8 存盘零差异）。S1-fix5a: 提为 internal 供 CLI map update
-    // 的语义 emit 回退写盘复用（InternalsVisibleTo: A2lEditor.Cli）。
+    // 的语义 emit 回退写盘复用（InternalsVisibleTo: a2l-editor，fix7 已修正死条目）。
     internal static Encoding ResolveEncoding(string? sourceEncoding, bool sourceHasBom)
     {
         if (string.IsNullOrEmpty(sourceEncoding) ||
@@ -685,8 +685,9 @@ public sealed class A2lDocumentWriter : IA2lEmitter
     // 回退 WriteToString 全语义 emit——宁可回退不可猜。
     // 编辑判定契约：仅覆盖带 SourceText 属性的块类型（WithEditedAddress 等
     // 显式编辑入口会把 SourceText 置 null）。COMPU_METHOD/USER_RIGHTS/VERSION/
-    // AXIS_PTS_X 无 SourceText 属性（解析恒不捕获、仓库内无编辑入口），
-    // 其行区间天然逐字保留，不参与补丁。
+    // AXIS_PTS_X 无 SourceText 属性（解析恒不捕获、仓库内无编辑入口）——哨兵兜底，
+    // 其行区间天然逐字保留，不参与补丁；集合中出现新增块（SourceLines 无效）时
+    // 由入口哨兵整体回退。
     // ==================================================================
 
     /// <summary>RawText 的行切片：Content 不含终止符，保留 \r\n vs \n 与无尾换行原貌。</summary>
@@ -734,6 +735,23 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         patched = string.Empty;
         if (string.IsNullOrEmpty(doc.RawText) || !doc.HasSemanticEdits) return false;
 
+        // S1-fix7-polish: entry sentinel - COMPU_METHOD/USER_RIGHTS/VERSION/
+        // AXIS_PTS_X never take part in line patches (no SourceText contract;
+        // their ranges are kept verbatim). A new block (invalid SourceLines)
+        // in any of them cannot be expressed as a line patch -> full fallback
+        // instead of silently dropping it (review repro: appended A2lCompuMethod
+        // was dropped while returning true).
+        foreach (var module in doc.Modules)
+        {
+            if (module.CompuMethods.Any(m => m.SourceLines.Start <= 0 || m.SourceLines.End <= 0) ||
+                module.UserRights.Any(u => u.SourceLines.Start <= 0 || u.SourceLines.End <= 0) ||
+                module.VersionInfo.Any(v => v.SourceLines.Start <= 0 || v.SourceLines.End <= 0) ||
+                module.AxisPtsX.Any(x => x.SourceLines.Start <= 0 || x.SourceLines.End <= 0))
+            {
+                return false;
+            }
+        }
+
         var raw = doc.RawText;
 
         // 按字符偏移切行（不用 string.Split）：\r\n 与 \n 都识别为终止符，
@@ -754,7 +772,7 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         var modCommonClaimed = false;
         foreach (var module in doc.Modules)
         {
-            if (!TryCollectModuleOps(doc, module, lines, ops, ref modCommonClaimed)) return false;
+            if (!TryCollectModuleOps(doc, module, raw, lines, ops, ref modCommonClaimed)) return false;
         }
 
         // PROJECT 级 MOD_COMMON（区间在所有 module 之外）被编辑而无法定位 → 回退，
@@ -791,6 +809,7 @@ public sealed class A2lDocumentWriter : IA2lEmitter
     private static bool TryCollectModuleOps(
         A2lDocument doc,
         A2lModule module,
+        string raw,
         List<RawLine> lines,
         List<PatchOp> ops,
         ref bool modCommonClaimed)
@@ -807,27 +826,27 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         // 收集序 = WriteModule 的 emit 序（决定同偏移零长插入的拼接次序）。
         if (!TryProcessBlocks(module.Measurements, m => m.SourceLines, m => m.SourceText,
                 m => EmitBlock(sw => WriteMeasurement(sw, m)), "MEASUREMENT",
-                moduleStart, moduleEnd, lines, ops)) return false;
+                raw, moduleStart, moduleEnd, lines, ops)) return false;
         if (!TryProcessBlocks(module.Characteristics, c => c.SourceLines, c => c.SourceText,
                 c => EmitBlock(sw => WriteCharacteristic(sw, c)), "CHARACTERISTIC",
-                moduleStart, moduleEnd, lines, ops)) return false;
+                raw, moduleStart, moduleEnd, lines, ops)) return false;
         if (!TryProcessBlocks(module.AxisPts, a => a.SourceLines, a => a.SourceText,
                 a => EmitBlock(sw => WriteAxisPts(sw, a)), "AXIS_PTS",
-                moduleStart, moduleEnd, lines, ops)) return false;
+                raw, moduleStart, moduleEnd, lines, ops)) return false;
         if (!TryProcessBlocks(module.RecordLayouts, r => r.SourceLines, r => r.SourceText,
                 r => EmitBlock(sw => WriteRecordLayout(sw, r)), "RECORD_LAYOUT",
-                moduleStart, moduleEnd, lines, ops)) return false;
+                raw, moduleStart, moduleEnd, lines, ops)) return false;
         if (!TryProcessBlocks(module.Groups, g => g.SourceLines, g => g.SourceText,
                 g => EmitBlock(sw => WriteGroup(sw, g)), "GROUP",
-                moduleStart, moduleEnd, lines, ops)) return false;
+                raw, moduleStart, moduleEnd, lines, ops)) return false;
         // module.AxisDescr 是模块级块（P0 恢复路径）；CHARACTERISTIC 内嵌的
         // AXIS_DESCR 随父块 WriteCharacteristic 一起 emit，不单独补丁。
         if (!TryProcessBlocks(module.AxisDescr, a => a.SourceLines, a => a.SourceText,
                 a => EmitBlock(sw => WriteAxisDescr(sw, a)), "AXIS_DESCR",
-                moduleStart, moduleEnd, lines, ops)) return false;
+                raw, moduleStart, moduleEnd, lines, ops)) return false;
         if (!TryProcessBlocks(module.MemorySegmentList, s => s.SourceLines, s => s.SourceText,
                 s => EmitBlock(sw => WriteMemorySegment(sw, s)), "MEMORY_SEGMENT",
-                moduleStart, moduleEnd, lines, ops)) return false;
+                raw, moduleStart, moduleEnd, lines, ops)) return false;
 
         // module 内的 MOD_COMMON 会上浮到 doc.ModCommon——区间落在本 module 才归属。
         if (doc.ModCommon is { } mc)
@@ -840,7 +859,7 @@ public sealed class A2lDocumentWriter : IA2lEmitter
                 if (mc.SourceText is null) modCommonClaimed = true;
                 if (!TryProcessBlocks(new[] { mc }, m => m.SourceLines, m => m.SourceText,
                         m => EmitBlock(sw => WriteModCommon(sw, m)), "MOD_COMMON",
-                        moduleStart, moduleEnd, lines, ops)) return false;
+                        raw, moduleStart, moduleEnd, lines, ops)) return false;
             }
         }
         return true;
@@ -852,6 +871,7 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         Func<T, string?> sourceTextOf,
         Func<T, string> emitOf,
         string blockType,
+        string raw,
         int moduleStart,
         int moduleEnd,
         List<RawLine> lines,
@@ -863,6 +883,7 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         bool siblingResolved = false;
         int siblingResolvedEnd = 0;
         var pending = new List<string>();
+        string fileNewline = DefaultNewline(raw);
         foreach (var block in blocks)
         {
             var range = rangeOf(block);
@@ -873,8 +894,8 @@ public sealed class A2lDocumentWriter : IA2lEmitter
                 // 新块（SourceLines 无效）：语义 emit 文本按列表序排队，稍后统一插入。
                 var sourceText = sourceTextOf(block);
                 pending.Add(sourceText is { Length: > 0 }
-                    ? sourceText + Environment.NewLine
-                    : emitOf(block));
+                    ? sourceText + fileNewline
+                    : NormalizeNewlines(emitOf(block), fileNewline));
                 continue;
             }
             if (begin < moduleStart || end > moduleEnd) return false;
@@ -888,7 +909,12 @@ public sealed class A2lDocumentWriter : IA2lEmitter
             if (!IsBeginTagLine(lines[begin - 1].Content, blockType)) return false;
             int trueEnd = ResolveBlockEndLine(lines, begin, end, blockType);
             if (trueEnd < 0) return false;
-            ops.Add(new PatchOp(lines[begin - 1].Start, lines[trueEnd - 1].EndInclusive, emitOf(block)));
+            // S1-fix7-polish: replacement text follows the line-ending style of
+            // the block's own region (probe the first source line of the block)
+            // instead of Environment.NewLine.
+            var newline = NewlineOf(raw, lines[begin - 1]);
+            ops.Add(new PatchOp(lines[begin - 1].Start, lines[trueEnd - 1].EndInclusive,
+                NormalizeNewlines(emitOf(block), newline)));
             siblingResolved = true;
             siblingResolvedEnd = trueEnd;
         }
@@ -989,6 +1015,35 @@ public sealed class A2lDocumentWriter : IA2lEmitter
     private static bool IsEndTagLine(string content, string blockType) =>
         TryMatchEndTag(content, blockType, out var rest) &&
         RestIsBlankOrCommentOrBlockName(rest, blockType);
+
+    // S1-fix7-polish: line-ending followers. EmitBlock uses StringWriter, whose
+    // WriteLine emits the runtime platform's newline; patch text must instead
+    // match the source file's own style.
+
+    /// <summary>Probe the terminator style of one source line (CRLF vs LF); a
+    /// line without a terminator (EOF) falls back to the file-level style.</summary>
+    private static string NewlineOf(string raw, RawLine line)
+    {
+        if (line.EndInclusive > line.Start && raw[line.EndInclusive - 1] == '\n')
+        {
+            return line.EndInclusive >= 2 && raw[line.EndInclusive - 2] == '\r' ? "\r\n" : "\n";
+        }
+        return DefaultNewline(raw);
+    }
+
+    /// <summary>File-level terminator style: the style of the first terminator in
+    /// the file; a file without any newline falls back to LF.</summary>
+    private static string DefaultNewline(string raw)
+    {
+        int idx = raw.IndexOf('\n');
+        return idx > 0 && raw[idx - 1] == '\r' ? "\r\n" : "\n";
+    }
+
+    /// <summary>Normalize every newline in the patch text to the target style.</summary>
+    private static string NormalizeNewlines(string text, string newline) =>
+        newline == "\r\n"
+            ? text.Replace("\r\n", "\n").Replace("\n", "\r\n")
+            : text.Replace("\r\n", "\n");
 
     private static string EmitBlock(Action<TextWriter> write)
     {

@@ -102,6 +102,9 @@ public class LinePatchEmitterTests
         patchedLines.Take(7).Should().Equal(originalLines.Take(7));
         patchedLines.Skip(patchedLines.Length - (originalLines.Length - 11))
             .Should().Equal(originalLines.Skip(11));
+
+        // S1-fix7-polish: LF file - replacement text of the edited block must follow LF too.
+        patched.Should().NotContain("\r");
     }
 
     // ------------------------------------------------------------------
@@ -195,5 +198,83 @@ public class LinePatchEmitterTests
         var edited = WithEditedMeasurement(doc, "B", 0x999) with { SourceLineCount = 9999 };
 
         A2lDocumentWriter.TryEmitWithLinePatches(edited, out _).Should().BeFalse();
+    }
+    // ------------------------------------------------------------------
+    // S1-fix7-polish: unpatched collections (COMPU_METHOD/USER_RIGHTS/
+    // VERSION/AXIS_PTS_X, no SourceText contract) containing a new block
+    // (invalid SourceLines) must force a full fallback - never drop it.
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void NewCompuMethod_UnhandledCollection_ReturnsFalse()
+    {
+        var doc = Parse(SampleCrLf);
+        var module = doc.Modules[0];
+        var added = new A2lCompuMethod("CM2", "new conversion", "RAT_FUNC", "%6.4", "%",
+            new RatFuncConversion(1, 0, 0, 0, 1, 0), new LineRange(0, 0));
+        var edited = doc with
+        {
+            HasSemanticEdits = true,
+            Modules = doc.Modules.Select(m => m == module
+                ? m with { CompuMethods = module.CompuMethods.Append(added).ToList() }
+                : m).ToList()
+        };
+
+        A2lDocumentWriter.TryEmitWithLinePatches(edited, out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void NewUserRightsOrVersionOrAxisPtsX_ReturnsFalse()
+    {
+        var doc = Parse(SampleCrLf);
+        var module = doc.Modules[0];
+        var edited = doc with
+        {
+            HasSemanticEdits = true,
+            Modules = doc.Modules.Select(m => m == module
+                ? m with
+                {
+                    UserRights = module.UserRights.Append(
+                        new A2lUserRights("U1", "READ", "WRITE", "", new LineRange(0, 0))).ToList(),
+                    VersionInfo = module.VersionInfo.Append(
+                        new A2lVersionInfo("1.0.0", DateTime.MinValue, "", "", new LineRange(0, 0))).ToList(),
+                    AxisPtsX = module.AxisPtsX.Append(
+                        new A2lAxisPtsX("AXX", "x", "RL", null, "IQ", "CM", null, "0", "100",
+                            new LineRange(0, 0))).ToList()
+                }
+                : m).ToList()
+        };
+
+        A2lDocumentWriter.TryEmitWithLinePatches(edited, out _).Should().BeFalse();
+    }
+
+    // ------------------------------------------------------------------
+    // S1-fix7-polish: LF file - replacement text of edited and inserted
+    // blocks follows LF, not Environment.NewLine (which injects \r\n on
+    // Windows into LF-only files).
+    // ------------------------------------------------------------------
+
+    [Fact]
+    public void NewMeasurement_LfOnlyFile_InsertedTextKeepsLf()
+    {
+        var sampleLf = SampleCrLf.Replace("\r\n", "\n");
+        var doc = Parse(sampleLf);
+        var module = doc.Modules[0];
+        var added = new A2lMeasurement("D", "d", A2lDataType.UBYTE, "CM", "1", "1", "0", "100",
+            0x400, new LineRange(0, 0));
+        var edited = doc with
+        {
+            HasSemanticEdits = true,
+            Modules = doc.Modules.Select(m => m == module
+                ? m with { Measurements = module.Measurements.Append(added).ToList() }
+                : m).ToList()
+        };
+
+        var ok = A2lDocumentWriter.TryEmitWithLinePatches(edited, out var patched);
+
+        ok.Should().BeTrue();
+        patched.Should().NotContain("\r");
+        var reparsed = Parse(patched);
+        reparsed.Modules[0].Measurements.Single(m => m.Name == "D").EcuAddress.Should().Be(0x400);
     }
 }
