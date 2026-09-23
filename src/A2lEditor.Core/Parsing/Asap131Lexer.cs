@@ -133,6 +133,11 @@ internal sealed class Asap131Lexer
         {
             if (_text[_pos] == '\\' && _pos + 1 < _text.Length)
             {
+                // S1-T25-fix3（defect B）：ASAP2 规范不定义字符串转义——`\`+字符
+                // 整对逐字保留（不解码、不吞反斜杠）。旧行为丢 `\` 会把真机 571 处
+                // 含 `\n` 的描述串写坏（语义 emit 路径）。与 StringLiteralEscaper
+                // 的 pair-copy 规则互为镜像，保证语义 emit 往返逐字节稳定。
+                sb.Append(_text[_pos]);
                 sb.Append(_text[_pos + 1]);
                 AdvanceChars(2);
             }

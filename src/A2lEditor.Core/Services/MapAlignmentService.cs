@@ -34,6 +34,7 @@ public sealed class MapAlignmentService : IMapAlignmentService
     {
         var symbolByName = symbols.ToDictionary(s => s.Name, StringComparer.Ordinal);
         var skipped = new List<string>();
+        var appliedUpdates = new List<MapAddressUpdate>();
         var newModules = new List<A2lModule>(doc.Modules.Count);
         int updated = 0;
 
@@ -47,6 +48,7 @@ public sealed class MapAlignmentService : IMapAlignmentService
                     // S1-T11: 编辑必须走显式入口——WithEditedAddress 自动清掉
                     // SourceText（否则语义 emit 被原文短路挡住），BodyTail 原样保留。
                     newMeasurements.Add(meas.WithEditedAddress(sym.Address));
+                    appliedUpdates.Add(new MapAddressUpdate(meas.Name, sym.Address, meas.SourceLines));
                     updated++;
                 }
                 else
@@ -65,6 +67,6 @@ public sealed class MapAlignmentService : IMapAlignmentService
             // 做法废除，改由 Writer 检查 HasSemanticEdits）。
             : doc with { Modules = newModules, HasSemanticEdits = true };
 
-        return new MapApplyResult(updated, skipped.Count, skipped, newDoc);
+        return new MapApplyResult(updated, skipped.Count, skipped, newDoc, appliedUpdates);
     }
 }

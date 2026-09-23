@@ -251,11 +251,16 @@ public sealed class A2lDocumentWriter : IA2lEmitter
     {
         // S1-T11: 未编辑 → 整块原文（FORMAT 等未建模属性原样保留）。
         if (TryWriteSourceText(sw, m.SourceText)) return;
+        // S1-T25-fix3（defect A）：语义 emit 按真机书写序多行输出——单行压扁曾把
+        // 被编辑块排版毁掉。缩进对齐真机（965/965 统一）：属性行 6 空格，/end 4 空格。
+        // emit 顺序冻结（S1-T11b brief Step 4）：位置参数 → ECU_ADDRESS →
+        // EXTENDED_LIMITS → FORMAT → READONLY → BodyTail。
         sw.Write("/begin MEASUREMENT ");
         sw.Write(m.Name);
         sw.Write(' ');
         WriteEscapedString(sw, m.LongIdentifier);
-        sw.Write(' ');
+        sw.WriteLine();
+        sw.Write("      ");
         sw.Write(m.DataType);
         sw.Write(' ');
         if (!string.IsNullOrEmpty(m.CompuMethod)) sw.Write(m.CompuMethod);
@@ -267,98 +272,108 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         sw.Write(m.LowerLimit);
         sw.Write(' ');
         sw.Write(m.UpperLimit);
+        sw.WriteLine();
         if (m.EcuAddress != 0 || !string.IsNullOrEmpty(m.EcuAddressText))
         {
-            sw.Write(" ECU_ADDRESS ");
+            sw.Write("      ECU_ADDRESS ");
             if (!string.IsNullOrEmpty(m.EcuAddressText)) sw.Write(m.EcuAddressText);
-            else if (m.EcuAddress is { } measAddr) { sw.Write("0x"); sw.Write(measAddr.ToString("X")); }
+            else { sw.Write("0x"); sw.Write(m.EcuAddress.ToString("X")); }
+            sw.WriteLine();
         }
-        // S1-T11b: 强类型属性 emit 顺序固定（brief Step 4）——
-        // 位置参数 → ECU_ADDRESS → EXTENDED_LIMITS → FORMAT → READONLY → BodyTail。
         // Fix round 1 MINOR-1：EXTENDED_LIMITS 两侧都在场才 emit（解析端 all-or-nothing
         // 的镜像；单侧值不虚构 "0" 补位）。
         if (m.ExtLowerLimit is not null && m.ExtUpperLimit is not null)
         {
-            sw.Write(" EXTENDED_LIMITS ");
+            sw.Write("      EXTENDED_LIMITS ");
             sw.Write(NumberOrZero(m.ExtLowerLimit));
             sw.Write(' ');
             sw.Write(NumberOrZero(m.ExtUpperLimit));
+            sw.WriteLine();
         }
-        if (m.Format is not null) { sw.Write(" FORMAT "); WriteEscapedString(sw, m.Format); }
-        if (m.IsReadOnly == true) sw.Write(" READONLY");
-        sw.WriteLine();
+        if (m.Format is not null) { sw.Write("      FORMAT "); WriteEscapedString(sw, m.Format); sw.WriteLine(); }
+        if (m.IsReadOnly == true) sw.WriteLine("      READONLY");
         WriteBodyTail(sw, m.BodyTail);
-        sw.WriteLine("/end MEASUREMENT");
+        sw.WriteLine("    /end MEASUREMENT");
     }
-
     private static void WriteCharacteristic(TextWriter sw, A2lCharacteristic c)
     {
         // S1-T11: 未编辑 → 整块原文。
         if (TryWriteSourceText(sw, c.SourceText)) return;
+        // S1-T25-fix3（defect A）：真机书写序多行 emit（T4 纪律：Type EcuAddress
+        // RecordLayout [MaxDiff] [Conversion] LowerLimit UpperLimit；属性行 6 空格、
+        // /end 4 空格，1377/1377 统一）。旧实现压成单行且把 Lower/Upper 排在
+        // MaxDiff/Conversion 之前——解析器两种顺序都接，但与真机排版不一致；
+        // 地址 emit 补 0x 前缀对齐真机书写。
         sw.Write("/begin CHARACTERISTIC ");
         sw.Write(c.Name);
         sw.Write(' ');
         WriteEscapedString(sw, c.LongIdentifier);
-        sw.Write(' ');
+        sw.WriteLine();
+        sw.Write("      ");
         sw.Write(c.Type);
         sw.Write(' ');
-        if (!string.IsNullOrEmpty(c.RecordLayout)) sw.Write(c.RecordLayout);
-        sw.Write(' ');
         if (!string.IsNullOrEmpty(c.EcuAddressText)) sw.Write(c.EcuAddressText);
-        else if (c.EcuAddress is { } charAddr) sw.Write(charAddr.ToString("X"));
+        else if (c.EcuAddress is { } charAddr) { sw.Write("0x"); sw.Write(charAddr.ToString("X")); }
+        sw.Write(' ');
+        if (!string.IsNullOrEmpty(c.RecordLayout)) sw.Write(c.RecordLayout);
+        if (c.MaxDiff is not null) { sw.Write(' '); sw.Write(c.MaxDiff); }
+        if (c.Conversion is not null) { sw.Write(' '); sw.Write(c.Conversion); }
         sw.Write(' ');
         sw.Write(c.LowerLimit);
         sw.Write(' ');
         sw.Write(c.UpperLimit);
-        if (c.MaxDiff is not null) { sw.Write(' '); sw.Write(c.MaxDiff); }
-        if (c.Conversion is not null) { sw.Write(' '); sw.Write(c.Conversion); }
-        // S1-T9b: 对象级 FORMAT（已建模就不许在 emit 路径丢）。
-        // S1-T11b: emit 顺序固定（brief Step 4）——EXTENDED_LIMITS → FORMAT →
-        // READONLY → CAL_ACCESS，随后 MATRIX_DIM → AXIS_DESCR → BodyTail（T9b 冻结序）。
+        sw.WriteLine();
         if (c.ExtLowerLimit is not null && c.ExtUpperLimit is not null)
         {
-            sw.Write(" EXTENDED_LIMITS ");
+            sw.Write("      EXTENDED_LIMITS ");
             sw.Write(NumberOrZero(c.ExtLowerLimit));
             sw.Write(' ');
             sw.Write(NumberOrZero(c.ExtUpperLimit));
+            sw.WriteLine();
         }
-        if (c.Format is not null) { sw.Write(" FORMAT "); WriteEscapedString(sw, c.Format); }
+        // S1-T9b: 对象级 FORMAT（已建模就不许在 emit 路径丢）。
+        // S1-T11b: emit 顺序冻结（brief Step 4）——EXTENDED_LIMITS → FORMAT →
+        // CAL_ACCESS，随后 MATRIX_DIM → AXIS_DESCR → BodyTail（T9b 冻结序）。
+        if (c.Format is not null) { sw.Write("      FORMAT "); WriteEscapedString(sw, c.Format); sw.WriteLine(); }
         if (c.CalAccessKind is not null)
         {
-            sw.Write(" CAL_ACCESS ");
+            sw.Write("      CAL_ACCESS ");
             sw.Write(c.CalAccessKind);
             foreach (var flag in c.CalAccessFlags) { sw.Write(' '); sw.Write(flag); }
+            sw.WriteLine();
         }
-        sw.WriteLine();
 
-        // S1-T9b: emit 顺序固定——位置参数 → MATRIX_DIM → 各 AXIS_DESCR 子块
-        // → BodyTail 垫最后（EXTENDED_LIMITS 等 Task 11b 提强类型前在尾巴里）。
         if (c.MatrixDim is { Length: > 0 })
         {
-            sw.Write("MATRIX_DIM");
+            sw.Write("      MATRIX_DIM");
             foreach (var dim in c.MatrixDim) { sw.Write(' '); sw.Write(dim); }
             sw.WriteLine();
         }
         foreach (var axis in c.AxisDescrs) WriteAxisDescr(sw, axis);
         WriteBodyTail(sw, c.BodyTail);
-        sw.WriteLine("/end CHARACTERISTIC");
+        sw.WriteLine("    /end CHARACTERISTIC");
     }
-
     private static void WriteAxisPts(TextWriter sw, A2lAxisPts a)
     {
         // S1-T11: 未编辑 → 整块原文；编辑过 → 语义 emit + BodyTail 贴回。
         if (TryWriteSourceText(sw, a.SourceText)) return;
+        // S1-T25-fix3（defect A）：真机书写序多行 emit（T4 纪律：EcuAddress
+        // InputQuantity RecordLayout CompuMethod NumberOfAxisPts Lower Upper）。
+        // 旧实现把 RecordLayout 排在地址前——重解析时地址槽被标识符占据（重解析
+        // 必然 STALE，SaveGuard 拦截）；布局也压成单行。地址 emit 补 0x 前缀对齐真机。
+        // 真机 MaxDiff 槽位未建模（T4 冻结裁决：不加字段只修解析），语义 emit 不携带。
         sw.Write("/begin AXIS_PTS ");
         sw.Write(a.Name);
         sw.Write(' ');
         WriteEscapedString(sw, a.LongIdentifier);
-        sw.Write(' ');
-        if (!string.IsNullOrEmpty(a.RecordLayout)) sw.Write(a.RecordLayout);
-        sw.Write(' ');
+        sw.WriteLine();
+        sw.Write("      ");
         if (!string.IsNullOrEmpty(a.EcuAddressText)) sw.Write(a.EcuAddressText);
-        else if (a.EcuAddress is { } addr) sw.Write(addr.ToString("X"));
+        else if (a.EcuAddress is { } addr) { sw.Write("0x"); sw.Write(addr.ToString("X")); }
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.InputQuantity)) sw.Write(a.InputQuantity);
+        sw.Write(' ');
+        if (!string.IsNullOrEmpty(a.RecordLayout)) sw.Write(a.RecordLayout);
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.CompuMethod)) sw.Write(a.CompuMethod);
         sw.Write(' ');
@@ -367,20 +382,20 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         sw.Write(a.LowerLimit);
         sw.Write(' ');
         sw.Write(a.UpperLimit);
+        sw.WriteLine();
         // S1-T11b: emit 顺序固定（brief Step 4）——EXTENDED_LIMITS → FORMAT → BodyTail。
         if (a.ExtLowerLimit is not null && a.ExtUpperLimit is not null)
         {
-            sw.Write(" EXTENDED_LIMITS ");
+            sw.Write("      EXTENDED_LIMITS ");
             sw.Write(NumberOrZero(a.ExtLowerLimit));
             sw.Write(' ');
             sw.Write(NumberOrZero(a.ExtUpperLimit));
+            sw.WriteLine();
         }
-        if (a.Format is not null) { sw.Write(" FORMAT "); WriteEscapedString(sw, a.Format); }
-        sw.WriteLine();
+        if (a.Format is not null) { sw.Write("      FORMAT "); WriteEscapedString(sw, a.Format); sw.WriteLine(); }
         WriteBodyTail(sw, a.BodyTail);
-        sw.WriteLine("/end AXIS_PTS");
+        sw.WriteLine("    /end AXIS_PTS");
     }
-
     private static void WriteAxisPtsX(TextWriter sw, A2lAxisPtsX a)
     {
         sw.Write("/begin AXIS_PTS_X ");

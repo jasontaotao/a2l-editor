@@ -309,6 +309,62 @@ public partial class MainWindowViewModelTests
     }
 
     [Fact]
+    public void ApplyMap_Success_ReportsCounts_AndMarksDirty()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.OpenMapFile()).Returns(@"C:\map\test.map");
+        mockDlg.Setup(d => d.Confirm("Apply MAP", It.IsAny<string>())).Returns(true);
+        var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
+        var appliedDoc = ParseDoc(SimpleDocText) with
+        {
+            HasSemanticEdits = true,
+            Modules = new[] { ParseDoc(SimpleDocText).Modules[0] with
+            {
+                Measurements = new[] { ParseDoc(SimpleDocText).Modules[0].Measurements[0]
+                    .WithEditedAddress(0xABCDUL) }
+            }}
+        };
+        mapSvc.Setup(s => s.LoadMapSymbols(@"C:\map\test.map")).Returns(Array.Empty<MapSymbol>());
+        mapSvc.Setup(s => s.ValidateCoverage(It.IsAny<IReadOnlyList<MapSymbol>>(), It.IsAny<A2lDocument>()))
+            .Returns(new MapCoverageReport(1, 1, 0, Array.Empty<string>()));
+        mapSvc.Setup(s => s.ApplyAddresses(It.IsAny<A2lDocument>(), It.IsAny<IReadOnlyList<MapSymbol>>(),
+                It.IsAny<MapApplyOptions>()))
+            .Returns(new MapApplyResult(1, 0, Array.Empty<string>(), appliedDoc));
+
+        var vm = new MainWindowViewModel(mockDlg.Object, mapSvc.Object);
+        vm.RawText = SimpleDocText;
+        vm.ApplyMapCommand.Execute(null);
+
+        // S1-T25-fix3（defect C）：结果必须可见——含 0 skipped 的明细，且标脏。
+        vm.StatusMessage.Should().Contain("1 updated").And.Contain("0 skipped");
+        vm.IsDirty.Should().BeTrue();
+    }
+
+    [Fact]
+    public void ApplyMap_ZeroUpdated_SaysSoExplicitly_AndDoesNotTouchText()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.OpenMapFile()).Returns(@"C:\map\test.map");
+        mockDlg.Setup(d => d.Confirm("Apply MAP", It.IsAny<string>())).Returns(true);
+        var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
+        mapSvc.Setup(s => s.LoadMapSymbols(@"C:\map\test.map")).Returns(Array.Empty<MapSymbol>());
+        mapSvc.Setup(s => s.ValidateCoverage(It.IsAny<IReadOnlyList<MapSymbol>>(), It.IsAny<A2lDocument>()))
+            .Returns(new MapCoverageReport(0, 0, 1, Array.Empty<string>()));
+        mapSvc.Setup(s => s.ApplyAddresses(It.IsAny<A2lDocument>(), It.IsAny<IReadOnlyList<MapSymbol>>(),
+                It.IsAny<MapApplyOptions>()))
+            .Returns(new MapApplyResult(0, 5, new[] { "MEASUREMENT X not in MAP" }, ParseDoc(SimpleDocText)));
+
+        var vm = new MainWindowViewModel(mockDlg.Object, mapSvc.Object);
+        vm.RawText = SimpleDocText;
+        vm.ApplyMapCommand.Execute(null);
+
+        // "看起来成功其实啥也没改"必须明示；文本保持原样、不标脏。
+        vm.StatusMessage.Should().Contain("0 updated");
+        vm.RawText.Should().Be(SimpleDocText);
+        vm.IsDirty.Should().BeFalse();
+    }
+
+    [Fact]
     public void ApplyMap_UserCancelsFileDialog_NoServiceCalls()
     {
         var mockDlg = new Mock<IDialogService>();

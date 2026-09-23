@@ -215,10 +215,34 @@ public partial class MainWindowViewModel : ObservableObject
 
             var result = _mapService.ApplyAddresses(doc, symbols, new MapApplyOptions(false, false, null));
             if (result.NewDocument is null) return;
-            var writer = new A2lDocumentWriter();
-            using var sw = new StringWriter();
-            writer.WriteToString(result.NewDocument, sw);
-            RawText = sw.ToString();
+
+            // S1-T25-fix3（defect C）："看起来成功其实啥也没改"必须明示。
+            if (result.UpdatedCount == 0)
+            {
+                StatusMessage = $"MAP applied: 0 updated, {result.SkippedCount} skipped";
+                return;
+            }
+
+            // S1-T25-fix3：优先外科手术补丁——只改 ECU_ADDRESS token 行，其余字节
+            // 逐字不动（全文件语义重排已实测摧毁真机排版，§4.8 保真优先）。
+            // 补丁无法安全落位时回退语义 emit（defect A/B 修复后该路径也按真机
+            // 书写序多行输出且保留转义）。
+            string newText;
+            var patched = MapTextPatcher.TryPatch(doc, result.AppliedUpdates);
+            if (patched is not null)
+            {
+                newText = patched;
+            }
+            else
+            {
+                var writer = new A2lDocumentWriter();
+                using var sw = new StringWriter();
+                writer.WriteToString(result.NewDocument, sw);
+                newText = sw.ToString();
+            }
+            RawText = newText;
+            IsDirty = true;
+            StatusMessage = $"MAP applied: {result.UpdatedCount} updated, {result.SkippedCount} skipped";
         }
         catch (FileNotFoundException ex)
         {

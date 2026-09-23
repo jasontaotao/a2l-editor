@@ -125,6 +125,12 @@ public class PublicSurfaceGuardTests
         "A2lEditor.Core.Layout.SnapshottedContract", "A2lEditor.Core.Layout.SnapshottedConversion",
         "A2lEditor.Core.Layout.ContractSnapshotCodec",        // Package facade (1)
         "A2lEditor.Core.Asap2PackageApi",
+        // Services (2) — S1-T25-fix3：MAP 地址应用的外科手术补丁（用户验收实踩：
+        // 语义 emit 全文件重排摧毁真机排版，34,748/35,844 行 diff）。MapTextPatcher
+        // 在被编辑对象 SourceLines 行区间内只替换 ECU_ADDRESS token 行；MapAddressUpdate
+        // 是 ApplyAddresses → 补丁的输入（对象名 + 新地址 + 原文行区间）。App ApplyMap
+        // 与 CLI map update 共用；补丁不可落位时调用方回退语义 emit。
+        "A2lEditor.Core.Services.MapTextPatcher", "A2lEditor.Core.Services.MapAddressUpdate",
     };
 
     [Fact]
@@ -155,7 +161,8 @@ public class PublicSurfaceGuardTests
         // AccessSource/A2lObjectCategory/DecodeException/ValueContractFactory——spec §5.2/§5.3）。
         // 100 → 102（S1-T22）：AcquisitionPlan（反查索引）+ AcquisitionRoute（路由位）；
         // AcquisitionSuitability 续形（Routes/Reasons）不新增类型。
-        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(107);
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(109);
+        // 107 → 109（S1-T25-fix3）：MapTextPatcher/MapAddressUpdate（MAP 应用外科手术补丁）。
         // 102 → 107（S1-T23）：契约快照 5 个（ContractSnapshot/A2lFingerprint/
         // SnapshottedContract/SnapshottedConversion/ContractSnapshotCodec，spec §5.3-5/§5.3-6）。
     }

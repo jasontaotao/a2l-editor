@@ -1,6 +1,7 @@
 using System.CommandLine;
 using System.CommandLine.Invocation;
 using A2lEditor.Core.Model;
+using A2lEditor.Core.Parsing;
 using A2lEditor.Core.Serialization;
 using A2lEditor.Core.Services;
 using A2lEditor.Core.Addressing;
@@ -91,6 +92,29 @@ public static class MapUpdateCommand
 
                 var writer = new A2lDocumentWriter();
                 var target = output ?? a2lPath;
+
+                // S1-T25-fix3：外科手术补丁优先——只改 ECU_ADDRESS token 行，其余字节
+                // 逐字不动（全文件语义重排违反 §4.8 保真，真机样本实测 34,748 行 diff）。
+                var patched = MapTextPatcher.TryPatch(doc, result.AppliedUpdates);
+                if (patched is not null)
+                {
+                    var reparsed = Asap131Parser.ParseText(patched);
+                    if (!reparsed.HasFatalErrors && reparsed.Value is not null)
+                    {
+                        // RawText 透传写回（writer 短路），编码跟随源文件。
+                        var outDoc = reparsed.Value with
+                        {
+                            SourceEncoding = doc.SourceEncoding,
+                            SourceHasBom = doc.SourceHasBom
+                        };
+                        writer.WriteToFile(outDoc, target);
+                        Console.Error.WriteLine($"[OK] Updated {result.UpdatedCount} fields (surgical patch); written to {target}");
+                        ctx.ExitCode = 0;
+                        return Task.CompletedTask;
+                    }
+                    Console.Error.WriteLine("[WARN] Surgical patch did not reparse cleanly; falling back to full semantic emit.");
+                }
+
                 using (var fs = File.CreateText(target))
                     writer.WriteToString(result.NewDocument, fs);
 
