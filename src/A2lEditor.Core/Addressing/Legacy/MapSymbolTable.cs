@@ -51,11 +51,24 @@ namespace A2lEditor.Core.Addressing.Legacy
 
     internal static class IarMapReader
     {
+        // 老 IAR 格式（*** SYMBOL TABLE）：addr-first 行 "0x.... 0x.... Name"
         private static readonly Regex EntryLineRegex = new Regex(
             @"^\s*(?<addr>0x[0-9A-Fa-f']+)\s+(?<size>0x[0-9A-Fa-f']+|\d+)\s+(?<name>.+?)\s*$",
             RegexOptions.Compiled);
 
-        private const string ModuleSummaryMarker = "*** SYMBOL TABLE";
+        // 真 IAR 9.x 格式（*** ENTRY LIST）：name-first 行 "Name 0x.... [size] Type ..."
+        // ——地址是行内第一个 0x token，名字在它之前；size 可为 "--" 或整体缺席。
+        private static readonly Regex EntryListAddressRegex = new Regex(
+            @"0x[0-9A-Fa-f']+",
+            RegexOptions.Compiled);
+
+        // 分节标记（S1-T25-fix4）：真 IAR 9.x 的符号在 *** ENTRY LIST 分节
+        // （真机 1.8MB map 实测无 *** SYMBOL TABLE 分节，老 reader 因此解析出 0 符号）。
+        private static readonly string[] SectionMarkers =
+        {
+            "*** SYMBOL TABLE",
+            "*** ENTRY LIST",
+        };
 
         public static MapSymbolTable Read(string path)
         {
@@ -63,8 +76,8 @@ namespace A2lEditor.Core.Addressing.Legacy
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
                 throw new FileNotFoundException("未找到 MAP 文件", path);
 
-            bool inSymbolTable = false;
-            bool symbolTableDone = false;
+            bool inSection = false;
+            string? pendingName = null;   // ENTRY LIST 换行长符号：名字行暂存，等地址行合并
 
             using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
             using (var sr = new StreamReader(fs, Encoding.Default))
@@ -72,30 +85,127 @@ namespace A2lEditor.Core.Addressing.Legacy
                 string line;
                 while ((line = sr.ReadLine()) != null)
                 {
-                    if (!symbolTableDone)
+                    var trimmed = line.Trim();
+                    if (trimmed.StartsWith("***", StringComparison.Ordinal))
                     {
-                        if (!inSymbolTable)
+                        // 裸 "***" 是 ENTRY LIST 头后的装饰行（真机 L6821），不是分节终止符
+                        if (trimmed == "***")
+                            continue;
+
+                        bool isMarker = false;
+                        foreach (var marker in SectionMarkers)
                         {
-                            if (line.StartsWith(ModuleSummaryMarker, StringComparison.Ordinal))
-                                inSymbolTable = true;
+                            if (trimmed.StartsWith(marker, StringComparison.Ordinal))
+                            {
+                                isMarker = true;
+                                break;
+                            }
+                        }
+                        if (isMarker && !inSection)
+                        {
+                            inSection = true;
+                            pendingName = null;
                             continue;
                         }
-
-                        if (line.StartsWith("***", StringComparison.Ordinal))
-                        {
-                            symbolTableDone = true;
-                            continue;
-                        }
-                    }
-                    else
-                    {
-                        break;
+                        // 其它 *** 行（新分节头/全宽星线/*** END）终止当前分节
+                        if (inSection)
+                            break;
+                        continue;
                     }
 
-                    ParseLine(line, table);
+                    if (!inSection)
+                        continue;
+
+                    ParseEntryListLine(line, trimmed, table, ref pendingName);
                 }
             }
+            // 分节结束时丢弃未合并的 pending 名字（不猜测归属）
             return table;
+        }
+
+        // ENTRY LIST 行的三种形态：
+        //   1) "Name 0x.... [size] [Type] ..." —— 名字在前，地址为行内第一个 0x token
+        //   2) "    0x.... size Type ..."      —— 换行长符号的地址续行（pending 合并）
+        //   3) 列头 "Entry ... Address ..." / 横线行 / 无 0x 的杂行 —— 跳过（横线不误收，
+        //      尾部 memory summary（"725'222 bytes"）与 "[n] = path" 行均无 0x，不误收）
+        private static void ParseEntryListLine(string line, string trimmed, MapSymbolTable table, ref string? pendingName)
+        {
+            if (trimmed.Length == 0)
+            {
+                return;
+            }
+
+            // 形态 2：续行（pending 在等）——trimmed 以 0x 开头
+            if (pendingName is not null && trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+            {
+                var m = EntryListAddressRegex.Match(trimmed);
+                if (m.Success && TryParseHexToken(m.Value, out ulong addr))
+                {
+                    table.Put(StripQuotes(pendingName), addr);
+                }
+                pendingName = null;
+                return;
+            }
+
+            // 老 *** SYMBOL TABLE 分节的 addr-first 行（无 pending 语境）
+            if (trimmed.StartsWith("0x", StringComparison.OrdinalIgnoreCase) && pendingName is null)
+            {
+                ParseLine(trimmed, table);
+                return;
+            }
+
+            // 形态 3：横线行 / 列头
+            if (IsDashesOnly(trimmed))
+                return;
+            if (trimmed.StartsWith("Entry", StringComparison.Ordinal) &&
+                trimmed.Contains("Address", StringComparison.Ordinal))
+                return;
+
+            // 形态 1 / 名字行：行内第一个 0x token 之前是名字
+            var m2 = EntryListAddressRegex.Match(line);
+            if (m2.Success && TryParseHexToken(m2.Value, out ulong addr2))
+            {
+                string name = line.Substring(0, m2.Index).Trim();
+                if (name.Length == 0)
+                {
+                    // 缩进的纯地址行但没有 pending 名字：归属不明，跳过（不猜）
+                    return;
+                }
+                table.Put(StripQuotes(name), addr2);
+                pendingName = null;
+            }
+            else
+            {
+                // 无 0x 的名字行（换行长符号第一行）——暂存等续行
+                pendingName = trimmed;
+            }
+        }
+
+        private static bool IsDashesOnly(string s)
+        {
+            foreach (char ch in s)
+            {
+                if (ch != '-' && !char.IsWhiteSpace(ch)) return false;
+            }
+            return true;
+        }
+
+        private static string StripQuotes(string name)
+        {
+            if (name.Length >= 2 && name[0] == '"' && name[name.Length - 1] == '"')
+                name = name.Substring(1, name.Length - 2);
+            return name;
+        }
+
+        private static bool TryParseHexToken(string token, out ulong addr)
+        {
+            // Strip "0x"/"0X" prefix explicitly: ulong.TryParse with HexNumber does
+            // not consume the prefix on the .NET runtime used here (verified 2026-07-17
+            // on .NET 8/9 — HexNumber == AllowLeadingWhite | AllowTrailingWhite only).
+            string raw = token.Replace("'", "");
+            if (raw.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                raw = raw.Substring(2);
+            return ulong.TryParse(raw, System.Globalization.NumberStyles.HexNumber, null, out addr);
         }
 
         private static void ParseLine(string line, MapSymbolTable table)

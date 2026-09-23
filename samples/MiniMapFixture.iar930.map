@@ -1,0 +1,20 @@
+###############################################################################
+#
+# IAR ELF Linker V9.30.1.335/W64 for ARM                  09/Sep/2026  15:51:39
+# (fixture: structure transcribed from a real IAR 9.30 map; paths redacted)
+#
+###############################################################################
+
+*** ENTRY LIST
+***
+
+Entry                       Address      Size  Type      Object
+-----                       -------      ----  ----      ------
+.XCP_CAL$$Base          0x2001'1f00             --   Gb  - Linker created -
+.XCP_CAL$$Limit         0x2001'd3c4             --   Gb  - Linker created -
+?main                      0xb'aff5            Code  Gb  cmain.o [69]
+ACU_Status_E2E_Cbk::AliverCounterErrFlg
+                        0x2000'7df2       0x1  Data  Lc  SWC_BSWIOSP.o [50]
+B2V_ST1_ChgMode         0x2001'137a       0x1  Data  Gb  swc_COL.o [66]
+ADC12BSARV2_BASE_ADDR32
+                            0xd4f4       0x8  Data  Gb  Adc_Adc12bsarv2.o [33]

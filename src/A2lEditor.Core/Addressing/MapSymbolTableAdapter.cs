@@ -35,6 +35,14 @@ public sealed class MapSymbolTableAdapter : IMapSymbolTableAdapter
         {
             result.Add(new MapSymbol(kvp.Key, kvp.Value));
         }
+
+        // S1-T25-fix4：解析"成功"但 0 符号 = 布局不认识（真 IAR 9.30 ENTRY LIST 实测），
+        // 必须响亮失败，禁止 0/0 静默链（用户视角"加载失败"却无任何报错）。
+        if (result.Count == 0)
+        {
+            throw new InvalidMapException(
+                $"MAP file parsed but contains 0 symbols — unsupported linker map layout? {mapPath}");
+        }
         return result;
     }
 }
