@@ -172,12 +172,14 @@ public sealed partial class Asap131Parser
             Consume();
             // 期望两个数字（major minor）
             ExpectNumber(out var major);
-            var minorTokenStart = Current.StartOffset;
+            var minorToken = Current;
             ExpectNumber(out var minor);
             // S1-fix5b: 记录源文件声明的 minor 原文（如 "40"），emit 时优先回写，
             // 避免 enum 映射把 1 40 降级成 1 31。
+            // S1-fix5-polish: 切片止于 minor token 的 EndOffset——行尾注释
+            // （如 "/* vhdr */"）属于 token 层装饰，不得吞进版本号原文。
             if (minor > 0 && _rawText is { Length: > 0 })
-                sourceVersionText = _rawText[minorTokenStart..Current.StartOffset].TrimEnd();
+                sourceVersionText = _rawText[minorToken.StartOffset..minorToken.EndOffset];
             if (major != 1 || minor > 70)
                 _errors.Add(Error($"Unsupported ASAP2 version {major}.{minor}", ErrorSeverity.Fatal));
             else if (minor >= 60)

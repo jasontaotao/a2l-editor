@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
 using A2lEditor.Core.Serialization;
@@ -53,6 +54,28 @@ public class SemanticEmitSourceFidelityTests
         output.Should().StartWith(expectedPreamble);
         // 前导之后紧跟版本行，语义 body 不重复前导。
         output.Should().Contain("ASAP2_VERSION 1 40");
+        // S1-fix5 回归锚：版本行绝不能被误当前导——输出中 ASAP2_VERSION 恰出现 1 次。
+        Regex.Matches(output, "ASAP2_VERSION").Should().HaveCount(1);
+    }
+
+    [Fact]
+    public void SemanticEmit_VersionLineWithTrailingComment_SourceVersionCapturesMinorTokenOnly()
+    {
+        // S1-fix5：版本行行尾注释（如 /* vhdr */）属于 token 层装饰，
+        // SourceVersionText 切片必须止于 minor token 的 EndOffset，不得吞进注释。
+        const string text =
+            "ASAP2_VERSION 1 40 /* vhdr */\n" +
+            "/begin PROJECT P \"commented version\"\n" +
+            "  /begin MODULE M \"m\"\n" +
+            "  /end MODULE\n" +
+            "/end PROJECT\n";
+
+        var doc = ParseAndMarkSemanticEdit(text);
+
+        doc.SourceVersionText.Should().Be("40");
+        var output = new A2lDocumentWriter().EmitToString(doc);
+        output.Should().Contain("ASAP2_VERSION 1 40");
+        output.Should().NotContain("vhdr");
     }
 
     [Fact]
