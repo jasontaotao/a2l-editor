@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Linq;
 using System.Text;
 using A2lEditor.Core.Model;
@@ -675,5 +676,331 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         sw.WriteLine();
         sw.WriteLine("/end VERSION");
     }
-}
 
+    // ==================================================================
+    // S1-fix7: LinePatchEmitter——语义编辑行级化。
+    // 以 doc.RawText 为底稿：被编辑块（SourceText==null 且 SourceLines 有效）
+    // 的行区间替换为该块的语义 emit 文本；其余行（空行/自由注释/未编辑块/
+    // 版本行/文件前导）逐字保留。任何异常形态一律 return false，由调用方
+    // 回退 WriteToString 全语义 emit——宁可回退不可猜。
+    // 编辑判定契约：仅覆盖带 SourceText 属性的块类型（WithEditedAddress 等
+    // 显式编辑入口会把 SourceText 置 null）。COMPU_METHOD/USER_RIGHTS/VERSION/
+    // AXIS_PTS_X 无 SourceText 属性（解析恒不捕获、仓库内无编辑入口），
+    // 其行区间天然逐字保留，不参与补丁。
+    // ==================================================================
+
+    /// <summary>RawText 的行切片：Content 不含终止符，保留 \r\n vs \n 与无尾换行原貌。</summary>
+    private readonly struct RawLine
+    {
+        public RawLine(int start, int endInclusive, string content)
+        {
+            Start = start;
+            EndInclusive = endInclusive;
+            Content = content;
+        }
+
+        /// <summary>行首偏移。</summary>
+        public int Start { get; }
+
+        /// <summary>行内容+终止符之后的偏移（即下一行行首/文末）。</summary>
+        public int EndInclusive { get; }
+
+        /// <summary>行内容（不含 \r\n / \n 终止符）。</summary>
+        public string Content { get; }
+    }
+
+    private readonly struct PatchOp
+    {
+        public PatchOp(int start, int end, string text)
+        {
+            Start = start;
+            End = end;
+            Text = text;
+        }
+
+        /// <summary>替换/插入起点偏移（零长 = 纯插入）。</summary>
+        public int Start { get; }
+
+        /// <summary>替换终点偏移（== Start 时为零长插入）。</summary>
+        public int End { get; }
+
+        public string Text { get; }
+    }
+
+    // S1-fix7: 行级补丁 emit 主入口。internal 供 MainWindowViewModel.ApplyMap 与
+    // CLI MapUpdateCommand 在 MapTextPatcher 之后、全语义 emit 之前调用。
+    internal static bool TryEmitWithLinePatches(A2lDocument doc, out string patched)
+    {
+        patched = string.Empty;
+        if (string.IsNullOrEmpty(doc.RawText) || !doc.HasSemanticEdits) return false;
+
+        var raw = doc.RawText;
+
+        // 按字符偏移切行（不用 string.Split）：\r\n 与 \n 都识别为终止符，
+        // 行内容不含终止符；文末无换行时最后一行照样成行。
+        var lines = new List<RawLine>();
+        int lineStart = 0;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            if (raw[i] != '\n') continue;
+            int contentEnd = i > lineStart && raw[i - 1] == '\r' ? i - 1 : i;
+            lines.Add(new RawLine(lineStart, i + 1, raw[lineStart..contentEnd]));
+            lineStart = i + 1;
+        }
+        lines.Add(new RawLine(lineStart, raw.Length, raw[lineStart..]));
+        if (lines.Count != doc.SourceLineCount) return false;
+
+        var ops = new List<PatchOp>();
+        var modCommonClaimed = false;
+        foreach (var module in doc.Modules)
+        {
+            if (!TryCollectModuleOps(doc, module, lines, ops, ref modCommonClaimed)) return false;
+        }
+
+        // PROJECT 级 MOD_COMMON（区间在所有 module 之外）被编辑而无法定位 → 回退，
+        // 避免行级输出静默丢编辑。
+        if (doc.ModCommon is { SourceText: null } && !modCommonClaimed) return false;
+
+        // 稳定排序：同偏移零长插入按收集序（= WriteModule emit 序）拼接。
+        var ordered = ops.OrderBy(o => o.Start).ThenBy(o => o.End).ToList();
+        for (int i = 1; i < ordered.Count; i++)
+        {
+            if (ordered[i].Start < ordered[i - 1].End) return false;
+        }
+
+        var sb = new StringBuilder(raw.Length + 1024);
+        int cursor = 0;
+        foreach (var op in ordered)
+        {
+            if (op.Start < cursor) return false;   // 防御：排序后不应发生
+            sb.Append(raw, cursor, op.Start - cursor);
+            var text = op.Text;
+            if (op.End >= raw.Length && !raw.EndsWith('\n'))
+            {
+                // 源文件无尾换行且补丁区间贴到文末：emit 文本不能凭空补出一个换行。
+                text = WithoutTrailingNewline(text);
+            }
+            sb.Append(text);
+            cursor = Math.Max(cursor, op.End);
+        }
+        sb.Append(raw, cursor, raw.Length - cursor);
+        patched = sb.ToString();
+        return true;
+    }
+
+    private static bool TryCollectModuleOps(
+        A2lDocument doc,
+        A2lModule module,
+        List<RawLine> lines,
+        List<PatchOp> ops,
+        ref bool modCommonClaimed)
+    {
+        int moduleStart = module.SourceLines.Start;
+        int moduleEnd = module.SourceLines.End;
+        if (moduleStart < 1 || moduleEnd < moduleStart || moduleEnd > lines.Count) return false;
+        if (!IsBeginTagLine(lines[moduleStart - 1].Content, "MODULE") ||
+            !IsEndTagLine(lines[moduleEnd - 1].Content, "MODULE"))
+        {
+            return false;
+        }
+
+        // 收集序 = WriteModule 的 emit 序（决定同偏移零长插入的拼接次序）。
+        if (!TryProcessBlocks(module.Measurements, m => m.SourceLines, m => m.SourceText,
+                m => EmitBlock(sw => WriteMeasurement(sw, m)), "MEASUREMENT",
+                moduleStart, moduleEnd, lines, ops)) return false;
+        if (!TryProcessBlocks(module.Characteristics, c => c.SourceLines, c => c.SourceText,
+                c => EmitBlock(sw => WriteCharacteristic(sw, c)), "CHARACTERISTIC",
+                moduleStart, moduleEnd, lines, ops)) return false;
+        if (!TryProcessBlocks(module.AxisPts, a => a.SourceLines, a => a.SourceText,
+                a => EmitBlock(sw => WriteAxisPts(sw, a)), "AXIS_PTS",
+                moduleStart, moduleEnd, lines, ops)) return false;
+        if (!TryProcessBlocks(module.RecordLayouts, r => r.SourceLines, r => r.SourceText,
+                r => EmitBlock(sw => WriteRecordLayout(sw, r)), "RECORD_LAYOUT",
+                moduleStart, moduleEnd, lines, ops)) return false;
+        if (!TryProcessBlocks(module.Groups, g => g.SourceLines, g => g.SourceText,
+                g => EmitBlock(sw => WriteGroup(sw, g)), "GROUP",
+                moduleStart, moduleEnd, lines, ops)) return false;
+        // module.AxisDescr 是模块级块（P0 恢复路径）；CHARACTERISTIC 内嵌的
+        // AXIS_DESCR 随父块 WriteCharacteristic 一起 emit，不单独补丁。
+        if (!TryProcessBlocks(module.AxisDescr, a => a.SourceLines, a => a.SourceText,
+                a => EmitBlock(sw => WriteAxisDescr(sw, a)), "AXIS_DESCR",
+                moduleStart, moduleEnd, lines, ops)) return false;
+        if (!TryProcessBlocks(module.MemorySegmentList, s => s.SourceLines, s => s.SourceText,
+                s => EmitBlock(sw => WriteMemorySegment(sw, s)), "MEMORY_SEGMENT",
+                moduleStart, moduleEnd, lines, ops)) return false;
+
+        // module 内的 MOD_COMMON 会上浮到 doc.ModCommon——区间落在本 module 才归属。
+        if (doc.ModCommon is { } mc)
+        {
+            var mcStart = mc.SourceLines.Start;
+            var mcEnd = mc.SourceLines.End;
+            if (mcStart >= moduleStart && mcEnd <= moduleEnd &&
+                mcStart >= 1 && mcEnd >= mcStart && mcEnd <= lines.Count)
+            {
+                if (mc.SourceText is null) modCommonClaimed = true;
+                if (!TryProcessBlocks(new[] { mc }, m => m.SourceLines, m => m.SourceText,
+                        m => EmitBlock(sw => WriteModCommon(sw, m)), "MOD_COMMON",
+                        moduleStart, moduleEnd, lines, ops)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool TryProcessBlocks<T>(
+        IReadOnlyList<T> blocks,
+        Func<T, LineRange> rangeOf,
+        Func<T, string?> sourceTextOf,
+        Func<T, string> emitOf,
+        string blockType,
+        int moduleStart,
+        int moduleEnd,
+        List<RawLine> lines,
+        List<PatchOp> ops)
+    {
+        // “最后一个兄弟块”的 /end 行只在需要插入锚点时才解析（未编辑块按需）。
+        bool hasSibling = false;
+        int siblingBegin = 0, siblingEnd = 0;
+        bool siblingResolved = false;
+        int siblingResolvedEnd = 0;
+        var pending = new List<string>();
+        foreach (var block in blocks)
+        {
+            var range = rangeOf(block);
+            int begin = range.Start;
+            int end = range.End;
+            if (begin < 1 || end < begin || end > lines.Count)
+            {
+                // 新块（SourceLines 无效）：语义 emit 文本按列表序排队，稍后统一插入。
+                var sourceText = sourceTextOf(block);
+                pending.Add(sourceText is { Length: > 0 }
+                    ? sourceText + Environment.NewLine
+                    : emitOf(block));
+                continue;
+            }
+            if (begin < moduleStart || end > moduleEnd) return false;
+            hasSibling = true;
+            siblingBegin = begin;
+            siblingEnd = end;
+            siblingResolved = false;
+            if (sourceTextOf(block) is { Length: > 0 }) continue;   // 未编辑：逐字保留
+
+            // 被编辑：定位 /end 行，整个块行区间替换为语义 emit 文本。
+            if (!IsBeginTagLine(lines[begin - 1].Content, blockType)) return false;
+            int trueEnd = ResolveBlockEndLine(lines, begin, end, blockType);
+            if (trueEnd < 0) return false;
+            ops.Add(new PatchOp(lines[begin - 1].Start, lines[trueEnd - 1].EndInclusive, emitOf(block)));
+            siblingResolved = true;
+            siblingResolvedEnd = trueEnd;
+        }
+
+        if (pending.Count == 0) return true;
+        int insertOffset;
+        if (hasSibling)
+        {
+            // 插到同集合最后一个兄弟块的 /end 行之后（下一行行首）。
+            int anchorEnd = siblingResolved
+                ? siblingResolvedEnd
+                : ResolveBlockEndLine(lines, siblingBegin, siblingEnd, blockType);
+            if (anchorEnd < 0 || anchorEnd >= lines.Count) return false;
+            insertOffset = lines[anchorEnd].Start;
+        }
+        else
+        {
+            // 集合原本为空：插到 /end MODULE 行之前。
+            if (moduleStart == moduleEnd) return false;   // 单行 module 无处可插
+            insertOffset = lines[moduleEnd - 1].Start;
+        }
+        ops.Add(new PatchOp(insertOffset, insertOffset, string.Concat(pending)));
+        return true;
+    }
+
+    /// <summary>
+    /// 定位块的 /end 行（1-based）。SourceLines.End 是“块后第一个 token 所在行”
+    /// （TryConsumeKeyword("/end") 连带吃掉 Keyword 形态块名），与真正的 /end 行
+    /// 之间可能隔着空行/注释。两种形态都以“该行含 /end TYPE 且其后仅空白/注释
+    /// （或残留块名本身）”收口，收不了口返回 -1（整体回退）。
+    /// </summary>
+    private static int ResolveBlockEndLine(List<RawLine> lines, int beginLine, int endLine, string blockType)
+    {
+        // 形态 1：/end 就在 SourceLines.End 行（单行块 / 名字未消费型 / EOF 前无换行）。
+        if (TryMatchEndTag(lines[endLine - 1].Content, blockType, out var rest))
+        {
+            return RestIsBlankOrCommentOrBlockName(rest, blockType) ? endLine : -1;
+        }
+        // 形态 2：/end 在更早的行——从 End-1 行向前找最后一个 token 行，
+        // 其间只允许空行与注释行（词法器本来就跳过它们）。
+        for (int line = endLine - 1; line >= beginLine; line--)
+        {
+            var trimmed = lines[line - 1].Content.TrimStart();
+            if (trimmed.Length == 0 ||
+                trimmed.StartsWith("//", StringComparison.Ordinal) ||
+                trimmed.StartsWith("/*", StringComparison.Ordinal))
+            {
+                continue;
+            }
+            return TryMatchEndTag(lines[line - 1].Content, blockType, out var rest2) &&
+                   RestIsBlankOrComment(rest2)
+                ? line
+                : -1;
+        }
+        return -1;
+    }
+
+    /// <summary>行内容中最后一个 "/end TYPE"（词边界、忽略大小写）→ 返回其后余文。</summary>
+    private static bool TryMatchEndTag(string content, string blockType, out string rest)
+    {
+        rest = string.Empty;
+        var matches = Regex.Matches(
+            content, "/end\\s+" + Regex.Escape(blockType) + "\\b", RegexOptions.IgnoreCase);
+        if (matches.Count == 0) return false;
+        var last = matches[matches.Count - 1];
+        rest = content[(last.Index + last.Length)..];
+        return true;
+    }
+
+    private static bool RestIsBlankOrComment(string rest)
+    {
+        var trimmed = rest.Trim();
+        if (trimmed.Length == 0) return true;
+        if (trimmed.StartsWith("//", StringComparison.Ordinal)) return true;
+        if (trimmed.StartsWith("/*", StringComparison.Ordinal))
+        {
+            int close = trimmed.IndexOf("*/", StringComparison.Ordinal);
+            return close >= 0 && trimmed[(close + 2)..].Length == 0;
+        }
+        return false;
+    }
+
+    // 名字未被消费的块（MEMORY_SEGMENT 等词法上不是 Keyword）：/end 后残留块名本身。
+    private static bool RestIsBlankOrCommentOrBlockName(string rest, string blockType)
+    {
+        if (RestIsBlankOrComment(rest)) return true;
+        var trimmed = rest.TrimStart();
+        if (!trimmed.StartsWith(blockType, StringComparison.OrdinalIgnoreCase)) return false;
+        var after = trimmed[blockType.Length..];
+        if (after.Length > 0 && (char.IsLetterOrDigit(after[0]) || after[0] == '_')) return false;
+        return RestIsBlankOrComment(after);
+    }
+
+    private static bool IsBeginTagLine(string content, string blockType) =>
+        Regex.IsMatch(
+            content, "^\\s*/begin\\s+" + Regex.Escape(blockType) + "\\b", RegexOptions.IgnoreCase);
+
+    private static bool IsEndTagLine(string content, string blockType) =>
+        TryMatchEndTag(content, blockType, out var rest) &&
+        RestIsBlankOrCommentOrBlockName(rest, blockType);
+
+    private static string EmitBlock(Action<TextWriter> write)
+    {
+        using var sw = new StringWriter();
+        write(sw);
+        return sw.ToString();
+    }
+
+    private static string WithoutTrailingNewline(string text)
+    {
+        if (text.EndsWith(Environment.NewLine, StringComparison.Ordinal))
+            return text[..^Environment.NewLine.Length];
+        return text.EndsWith('\n') ? text[..^1] : text;
+    }
+}

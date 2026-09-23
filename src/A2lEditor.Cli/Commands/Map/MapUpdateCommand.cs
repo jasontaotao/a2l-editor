@@ -98,7 +98,12 @@ public static class MapUpdateCommand
 
                 // S1-T25-fix3：外科手术补丁优先——只改 ECU_ADDRESS token 行，其余字节
                 // 逐字不动（全文件语义重排违反 §4.8 保真，真机样本实测 34,748 行 diff）。
-                var patched = MapTextPatcher.TryPatch(doc, result.AppliedUpdates);
+                // S1-fix7：外科补丁不可行时先试行级补丁（仅重写被编辑块行区间，
+                // 其余行逐字保留），仍不可行才回退全文件语义 emit。
+                var patched = MapTextPatcher.TryPatch(doc, result.AppliedUpdates)
+                    ?? (A2lDocumentWriter.TryEmitWithLinePatches(result.NewDocument, out var linePatched)
+                        ? linePatched
+                        : null);
                 if (patched is not null)
                 {
                     var reparsed = Asap131Parser.ParseText(patched);

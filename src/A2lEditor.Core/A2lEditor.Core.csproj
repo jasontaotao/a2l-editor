@@ -17,6 +17,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="A2lEditor.Core.Tests" />
+    <!-- S1-fix7: App/Cli projects share AssemblyName a2l-editor -->
+    <InternalsVisibleTo Include="a2l-editor" />
     <InternalsVisibleTo Include="A2lEditor.Cli" />
   </ItemGroup>
 

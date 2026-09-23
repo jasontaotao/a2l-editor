@@ -240,7 +240,12 @@ public partial class MainWindowViewModel : ObservableObject
             // 补丁无法安全落位时回退语义 emit（defect A/B 修复后该路径也按真机
             // 书写序多行输出且保留转义）。
             string newText;
-            var patched = MapTextPatcher.TryPatch(doc, result.AppliedUpdates);
+            // S1-fix7：外科补丁不可行时先试行级补丁（仅重写被编辑块行区间，
+            // 其余行逐字保留），仍不可行才回退全文件语义 emit。
+            var patched = MapTextPatcher.TryPatch(doc, result.AppliedUpdates)
+                ?? (A2lDocumentWriter.TryEmitWithLinePatches(result.NewDocument, out var linePatched)
+                    ? linePatched
+                    : null);
             if (patched is not null)
             {
                 newText = patched;
