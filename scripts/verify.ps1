@@ -66,7 +66,9 @@ function Assert-CoverageGate {
 }
 
 function Report-CoverageOnly {
-    param([string]$Name, [double]$LineRate, [double]$BranchRate)
+    param([string]$Name, [object]$LineRate, [object]$BranchRate)
+    # S1-fix6 review HIGH fix: null (coverage not collected) must fail loudly, never fabricate 0%.
+    if ($null -eq $LineRate -or $null -eq $BranchRate) { throw "$Name coverage XML missing; reported-only stage cannot fabricate 0%" }
     $linePct = [math]::Round($LineRate * 100, 2)
     $branchPct = [math]::Round($BranchRate * 100, 2)
     Write-Host "$Name coverage (reported, not gated): Line $linePct% / Branch $branchPct% (aggregate covers whole loaded assemblies; see header note)"
