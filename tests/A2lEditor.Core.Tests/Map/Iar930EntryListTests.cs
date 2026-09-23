@@ -10,6 +10,8 @@ namespace A2lEditor.Core.Tests.Map;
 // apostrophe-grouped hex addresses, wrapped long symbol names, "--" sizes,
 // Code rows without size) parsed to 0 symbols before this fix (silent failure
 // -> apply 0/0). Fixtures are redacted excerpts of a real map.
+// Fix round: embedded "0x" inside symbol names (AUTOSAR DSP style) must not be
+// misparsed as the address token.
 public class Iar930EntryListTests
 {
     private readonly MapSymbolTableAdapter _sut = new();
@@ -74,5 +76,22 @@ public class Iar930EntryListTests
                                .ToList();
         changed.Should().HaveCount(1);                     // surgical patch: 1 changed line out of 35,844
         changed[0].Should().Contain("ECU_ADDRESS 0x2001137A");
+    }
+
+    [Fact]
+    public void LoadSymbols_Embedded0xInNames_NotMisparsedAsAddress()
+    {
+        // F1 (fix4 review): first-0x heuristic misread embedded "0x" inside symbol
+        // names (AUTOSAR DSP style) — symbol lost + pending corruption + ".o [" noise.
+        var symbols = _sut.LoadSymbols("samples/MiniMapFixture.iar930-embedded0x.map");
+
+        symbols.Should().HaveCount(3);
+        symbols.First(s => s.Name == "DataServices_DspData_0x0102_0_ReadData_Services")
+               .Address.Should().Be(0x2000_7d10UL);   // address comes from the wrapped continuation line
+        symbols.First(s => s.Name == "Dcm_DspDidControl_0x0110").Address.Should().Be(0x2000_8120UL);
+        symbols.First(s => s.Name == "Rte_Buffer_BSWIOSP_Service0x14_Conv_0x20").Address.Should().Be(0xd8a0UL);
+        // noise leak guard: no symbol name may look like an object-file tail
+        symbols.Should().NotContain(s => s.Name.Contains(".o ["));
+        symbols.Should().NotContain(s => s.Name.Contains("Linker created"));
     }
 }

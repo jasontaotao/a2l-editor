@@ -58,8 +58,12 @@ namespace A2lEditor.Core.Addressing.Legacy
 
         // 真 IAR 9.x 格式（*** ENTRY LIST）：name-first 行 "Name 0x.... [size] Type ..."
         // ——地址是行内第一个 0x token，名字在它之前；size 可为 "--" 或整体缺席。
+        // 边界断言（fix4 修复轮）：AUTOSAR DSP 风格名字内嵌 "0x"（如
+        // DataServices_DspData_0x0102_0_ReadData_Services）不得被当成地址 token——
+        // 前面不能是名字字符（字母/数字/下划线），后面同理。真机实测 1,695 个
+        // 这类符号曾被静默丢表。
         private static readonly Regex EntryListAddressRegex = new Regex(
-            @"0x[0-9A-Fa-f']+",
+            @"(?<![0-9A-Za-z_])0x[0-9A-Fa-f']+(?![0-9A-Za-z_])",
             RegexOptions.Compiled);
 
         // 分节标记（S1-T25-fix4）：真 IAR 9.x 的符号在 *** ENTRY LIST 分节

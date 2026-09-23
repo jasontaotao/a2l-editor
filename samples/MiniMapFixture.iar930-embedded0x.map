@@ -1,0 +1,17 @@
+###############################################################################
+#
+# IAR ELF Linker V9.30.1.335/W64 for ARM                  09/Sep/2026  15:51:39
+# (fixture: AUTOSAR DSP-style names with embedded "0x" inside the symbol name)
+#
+###############################################################################
+
+*** ENTRY LIST
+***
+
+Entry                       Address      Size  Type      Object
+-----                       -------      ----  ----      ------
+DataServices_DspData_0x0102_0_ReadData_Services
+                        0x2000'7d10       0x4  Data  Lc  SWC_BSWIOSP.o [50]
+Dcm_DspDidControl_0x0110 0x2000'8120       0x1  Data  Lc  Dcm.o [12]
+Rte_Buffer_BSWIOSP_Service0x14_Conv_0x20
+                            0xd8a0       0x2  Data  Gb  Rte.o [45]
