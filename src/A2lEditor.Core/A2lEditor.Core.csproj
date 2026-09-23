@@ -17,6 +17,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="A2lEditor.Core.Tests" />
+    <InternalsVisibleTo Include="A2lEditor.Cli" />
   </ItemGroup>
 
   <ItemGroup>

@@ -19,6 +19,11 @@ public partial class MainWindowViewModel : ObservableObject
     private readonly RecentFilesStore _recentStore;
     private readonly IMapAlignmentService _mapService;
 
+    // S1-fix5a: 加载时实测的源文件编码/BOM 形态——Save/SaveAs 重解析后必须贴回 doc，
+    // 否则写盘恒走 UTF-8 无 BOM（带 BOM 的 UTF-8 或 UTF-16 源编辑后存盘即失真）。
+    private string? _sourceEncodingWebName;
+    private bool _sourceHasBom;
+
     [ObservableProperty] private string _filePath = "";
     [ObservableProperty] private string _title = "a2l-editor — (no file)";
     [ObservableProperty] private string _rawText = "";
@@ -70,9 +75,12 @@ public partial class MainWindowViewModel : ObservableObject
                 "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
+        // S1-fix5a: 重解析产物贴回加载时实测的编码/BOM 形态（必须在 SaveGuard 之前一次贴齐），
+        // 否则 WriteToFile 恒走 UTF-8 无 BOM，带 BOM/UTF-16 源存盘即失真。
+        var doc = result.Value with { SourceEncoding = _sourceEncodingWebName, SourceHasBom = _sourceHasBom };
         // S1-T12（spec §9 唯一严重性升级）：存盘前拦截——emit→重解析指纹比对
         // 不等价就不写盘（宁可误报也不许静默改坏用户文件），差异行进错误窗。
-        if (!SaveGuard.Verify(result.Value, out var saveGuardDiff))
+        if (!SaveGuard.Verify(doc, out var saveGuardDiff))
         {
             _dialog.ShowError("Cannot save",
                 "SaveGuard refused to write: emitted output does not match the model.\n" +
@@ -82,7 +90,7 @@ public partial class MainWindowViewModel : ObservableObject
         // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框
         try
         {
-            new A2lDocumentWriter().WriteToFile(result.Value, FilePath);
+            new A2lDocumentWriter().WriteToFile(doc, FilePath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -146,6 +154,8 @@ public partial class MainWindowViewModel : ObservableObject
         ModuleSummary = "";
         StatusMessage = "New file";
         ParseErrors.Clear();
+        _sourceEncodingWebName = null;
+        _sourceHasBom = false;
     }
 
     /// <summary>Save the current text to <paramref name="path"/> and adopt it as the file path.</summary>
@@ -160,6 +170,8 @@ public partial class MainWindowViewModel : ObservableObject
                 "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
+        // S1-fix5a: 重解析产物贴回加载时实测的编码/BOM 形态（必须在 SaveGuard 之前一次贴齐）。
+        var doc = result.Value with { SourceEncoding = _sourceEncodingWebName, SourceHasBom = _sourceHasBom };
         // S1-T12（spec §9 唯一严重性升级）：存盘前拦截——emit→重解析指纹比对
         // 不等价就不写盘（宁可误报也不许静默改坏用户文件），差异行进错误窗。
         if (!SaveGuard.Verify(result.Value, out var saveGuardDiff))
@@ -172,7 +184,7 @@ public partial class MainWindowViewModel : ObservableObject
         // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框
         try
         {
-            new A2lDocumentWriter().WriteToFile(result.Value, path);
+            new A2lDocumentWriter().WriteToFile(doc, path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -359,6 +371,8 @@ public partial class MainWindowViewModel : ObservableObject
                 result.Errors.Select(e => $"L{e.Line}: {e.Message}")));
             return;
         }
+        _sourceEncodingWebName = encodingWebName;
+        _sourceHasBom = hasBom;
         FilePath = path;
         RawText = doc.RawText;
         Title = $"a2l-editor — {Path.GetFileName(path)}";

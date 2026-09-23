@@ -24,21 +24,21 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         WriteToString(doc, sw);
     }
 
-    // v0.21 B5 写回策略（S1-T25-fix2 修订）：仅对 Unicode 系编码做原编码写回（保真收益明确——
-    // UTF-16/32 源文件不再被转成 UTF-8）。UTF-8 路径的 BOM 跟随源文件形态（SourceHasBom）——
-    // spec §11.8 存盘零差异优先于 v0.20 恒写 BOM 的兼容行为（用户人工验收实踩：无 BOM
-    // 真机文件零编辑存盘被塞 3 字节 BOM）。其余编码（含被 UtfUnknown 对纯 ASCII 文件
-    // 误检出的 gb18030）回退 UTF-8，BOM 同样跟随源形态，字符零丢失。
-    private static Encoding ResolveEncoding(string? sourceEncoding, bool sourceHasBom)
+    // 写回策略：仅对 Unicode 系编码（webName 以 "utf-" 开头且非 utf-8）做原编码写回——
+    // UTF-16/32 源文件不再被转成 UTF-8。UTF-8 路径与所有其余编码（含被 UtfUnknown 对
+    // 纯 ASCII 文件误检出的 gb18030）统一回退 UTF-8；两种路径的 BOM 均跟随源文件形态
+    // （SourceHasBom，spec §11.8 存盘零差异）。S1-fix5a: 提为 internal 供 CLI map update
+    // 的语义 emit 回退写盘复用（InternalsVisibleTo: A2lEditor.Cli）。
+    internal static Encoding ResolveEncoding(string? sourceEncoding, bool sourceHasBom)
     {
         if (string.IsNullOrEmpty(sourceEncoding) ||
             sourceEncoding.Equals("utf-8", StringComparison.OrdinalIgnoreCase) ||
             sourceEncoding.Equals("utf8", StringComparison.OrdinalIgnoreCase) ||
             !sourceEncoding.StartsWith("utf-", StringComparison.OrdinalIgnoreCase))
             return new UTF8Encoding(encoderShouldEmitUTF8Identifier: sourceHasBom);
-        A2lEditor.Core.Parsing.CodePagesEncodingSupport.EnsureRegistered();
-        try { return Encoding.GetEncoding(sourceEncoding); }
-        catch (ArgumentException) { return new UTF8Encoding(encoderShouldEmitUTF8Identifier: sourceHasBom); }
+        // 该分支只会收到 UtfUnknown/CLR 的标准 utf-* webName（utf-16/16le/16be/32/32le/32be），
+        // GetEncoding 不可能抛 ArgumentException——原先的 catch 分支是死代码，已删除。
+        return Encoding.GetEncoding(sourceEncoding);
     }
 
     public void WriteToString(A2lDocument doc, TextWriter sw)

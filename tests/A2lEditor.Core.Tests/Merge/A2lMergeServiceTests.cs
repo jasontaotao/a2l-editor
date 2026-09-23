@@ -264,4 +264,22 @@ public class A2lMergeServiceTests
         result.MergedDocument!.Modules[0].Groups[0]
             .RefGroups.Should().Equal("S1", "S2");
     }
-}
+    // ========================================================
+    // S1-fix5a F1: merge 产物必须继承 baseline 的编码/BOM 形态
+    // （MergeApplyCommand 以 baseline 为落盘基准文件）
+    // ========================================================
+
+    [Fact]
+    public void Merge_InheritsBaselineSourceEncodingAndBom()
+    {
+        var baseline = DiffFixtures.DocWith(
+            measurements: new[] { DiffFixtures.Meas("V") })
+            with { SourceEncoding = "utf-16le", SourceHasBom = true };
+        var modified = DiffFixtures.DocWith(
+            measurements: new[] { DiffFixtures.Meas("V", ecuAddress: 0x2000) });
+
+        var result = _sut.Merge(baseline, modified);
+
+        result.MergedDocument!.SourceEncoding.Should().Be("utf-16le");
+        result.MergedDocument!.SourceHasBom.Should().BeTrue();
+    }}

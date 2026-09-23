@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text;
 using System.IO;
 using A2lEditor.App;
 using A2lEditor.App.ViewModels;
@@ -490,5 +491,56 @@ public partial class MainWindowViewModelTests
         vm.IsDirty = true;
 
         vm.ConfirmClose().Should().BeTrue();
+    }
+    // ====================================================================
+    //  S1-fix5a F1: VM 存盘路径必须保真源文件的编码/BOM 形态
+    //  （Save/SaveAs 重解析 RawText 后 SourceEncoding/SourceHasBom 丢失的既有缺口）
+    // ====================================================================
+
+    [Fact]
+    public async Task Save_KeepsUtf8Bom_FromSourceFile()
+    {
+        var dialog = new Mock<IDialogService>();
+        var tempFile = Path.Combine(Path.GetTempPath(), "a2l-bom-utf8-" + Guid.NewGuid().ToString("N") + ".a2l");
+        await File.WriteAllTextAsync(tempFile, SimpleDocText, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        dialog.Setup(d => d.OpenA2lFile()).Returns(tempFile);
+        var vm = new MainWindowViewModel(dialog.Object);
+        try
+        {
+            await vm.OpenCommand.ExecuteAsync(null);
+            vm.SaveCommand.Execute(null);
+
+            var bytes = await File.ReadAllBytesAsync(tempFile);
+            bytes.Should().StartWith(new byte[] { 0xEF, 0xBB, 0xBF },
+                "带 BOM 的 UTF-8 源经 VM 存盘后 BOM 不得丢失");
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public async Task Save_KeepsUtf16Encoding_FromSourceFile()
+    {
+        var dialog = new Mock<IDialogService>();
+        var tempFile = Path.Combine(Path.GetTempPath(), "a2l-utf16-" + Guid.NewGuid().ToString("N") + ".a2l");
+        await File.WriteAllTextAsync(tempFile, SimpleDocText, Encoding.Unicode);
+        dialog.Setup(d => d.OpenA2lFile()).Returns(tempFile);
+        var vm = new MainWindowViewModel(dialog.Object);
+        try
+        {
+            await vm.OpenCommand.ExecuteAsync(null);
+            vm.SaveCommand.Execute(null);
+
+            var bytes = await File.ReadAllBytesAsync(tempFile);
+            bytes.Should().StartWith(new byte[] { 0xFF, 0xFE },
+                "UTF-16 LE 源经 VM 存盘后不得被 UTF-8 化");
+            Encoding.Unicode.GetString(bytes).Should().Contain("/begin PROJECT");
+        }
+        finally
+        {
+            File.Delete(tempFile);
+        }
     }
 }

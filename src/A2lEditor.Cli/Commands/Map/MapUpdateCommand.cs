@@ -115,8 +115,15 @@ public static class MapUpdateCommand
                     Console.Error.WriteLine("[WARN] Surgical patch did not reparse cleanly; falling back to full semantic emit.");
                 }
 
-                using (var fs = File.CreateText(target))
-                    writer.WriteToString(result.NewDocument, fs);
+                // S1-fix5a: 语义 emit 回退写盘必须与 Writer 编码解析一致——按源 doc 的
+                // 编码/BOM 形态写回（File.CreateText 恒 UTF-8 无 BOM，带 BOM/UTF-16 源必失真）。
+                writer.WriteToFile(
+                    result.NewDocument with
+                    {
+                        SourceEncoding = doc.SourceEncoding,
+                        SourceHasBom = doc.SourceHasBom
+                    },
+                    target);
 
                 Console.Error.WriteLine($"[OK] Updated {result.UpdatedCount} fields; written to {target}");
                 ctx.ExitCode = 0;
