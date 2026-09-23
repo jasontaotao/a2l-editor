@@ -154,6 +154,11 @@ public sealed partial class Asap131Parser
     private ParseResult<A2lDocument> Parse()
     {
         var version = A2lVersion.V1_31;
+        // S1-fix5b: 源版本数值原文（minor token 文本）与文件前导（首个 ASAP2_VERSION 行
+        // 之前、无版本行时 /begin PROJECT 行之前的全部原文）——语义 emit 保真用。
+        string? sourceVersionText = null;
+        string? sourcePreamble = null;
+        var hasVersionLine = false;
         string projectName = "", projectComment = "", headerComment = "";
         var modules = new List<A2lModule>();
         var projectUnknownBlocks = new List<A2lUnknownBlock>();  // v0.21 B1
@@ -162,10 +167,17 @@ public sealed partial class Asap131Parser
         // ASAP2_VERSION line
         if (Current.Kind == TokenKind.Keyword && Current.Text == "ASAP2_VERSION")
         {
+            hasVersionLine = true;
+            sourcePreamble = CapturePreambleUpTo(Current.StartOffset);
             Consume();
             // 期望两个数字（major minor）
             ExpectNumber(out var major);
+            var minorTokenStart = Current.StartOffset;
             ExpectNumber(out var minor);
+            // S1-fix5b: 记录源文件声明的 minor 原文（如 "40"），emit 时优先回写，
+            // 避免 enum 映射把 1 40 降级成 1 31。
+            if (minor > 0 && _rawText is { Length: > 0 })
+                sourceVersionText = _rawText[minorTokenStart..Current.StartOffset].TrimEnd();
             if (major != 1 || minor > 70)
                 _errors.Add(Error($"Unsupported ASAP2 version {major}.{minor}", ErrorSeverity.Fatal));
             else if (minor >= 60)
@@ -173,6 +185,10 @@ public sealed partial class Asap131Parser
         }
 
         // PROJECT block
+        // S1-fix5b: 无版本行时，前导取 /begin PROJECT 之前的全部原文；
+        // 有版本行时绝不再截 /begin 之前的文本（否则版本行会被误当前导重复输出）。
+        if (!hasVersionLine && Current.Text == "/begin")
+            sourcePreamble = CapturePreambleUpTo(Current.StartOffset);
         if (TryConsumeKeyword("/begin"))
         {
             if (TryConsumeKeyword("PROJECT"))
@@ -244,13 +260,27 @@ public sealed partial class Asap131Parser
         var doc = new A2lDocument(
             version, projectName, projectComment, headerComment,
             modCommon, modules, _rawText, _rawText.Count(c => c == '\n') + 1,
-            projectUnknownBlocks);
+            projectUnknownBlocks,
+            SourceVersionText: sourceVersionText,
+            SourcePreamble: sourcePreamble);
 
         return _errors.Any(e => e.Severity == ErrorSeverity.Fatal)
             ? ParseResult<A2lDocument>.Failure(_errors)
             : ParseResult<A2lDocument>.Partial(doc, _errors);
     }
 
+    // S1-fix5b: 截取 RawText 开头到指定 token 偏移（该 token 所在行行首）之间的原文，
+    // 作为文件前导逐字保留。RawText 为空（不可能走 ParseText）或偏移为 0 时返回 null，
+    // 语义 emit 行为与旧版一致。
+    private string? CapturePreambleUpTo(int tokenStartOffset)
+    {
+        if (_rawText.Length == 0 || tokenStartOffset <= 0)
+            return null;
+        // 回退到 token 所在行的行首，把行前缩进留在前导内、行本身交给语义 emit。
+        var lineStart = _rawText.LastIndexOf('\n', Math.Min(tokenStartOffset, _rawText.Length) - 1);
+        lineStart = lineStart < 0 ? 0 : lineStart + 1;
+        return _rawText[..lineStart];
+    }
     private A2lModule ParseModule(out LineRange range)
     {
         int startLine = Current.Line;

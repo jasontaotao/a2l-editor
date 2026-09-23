@@ -188,6 +188,39 @@ public class A2lDocumentSerializerTests
         back.Modules[0].ModPar.Should().Be("ModPar value");
     }
 
+    // S1-fix5b: 源版本文本与前导内容随序列化往返（JSON 走 record 自动映射，
+    // 这里锁 XML 手工树不丢字段）。
+    [Fact]
+    public void XmlRoundTrip_SourceVersionTextAndPreamble_RoundTrip()
+    {
+        var doc = DiffFixtures.DocWith() with
+        {
+            SourceVersionText = "40",
+            SourcePreamble = "// CANAPE header\n\n"
+        };
+
+        var xml = Serializer.SerializeToXml(doc);
+        var back = Serializer.DeserializeFromXml(xml);
+
+        back.SourceVersionText.Should().Be("40");
+        back.SourcePreamble.Should().Be("// CANAPE header\n\n");
+    }
+
+    [Fact]
+    public void JsonRoundTrip_SourceVersionTextAndPreamble_RoundTrip()
+    {
+        var doc = DiffFixtures.DocWith() with
+        {
+            SourceVersionText = "40",
+            SourcePreamble = "/* lead */\n"
+        };
+
+        var json = Serializer.SerializeToJson(doc);
+        var back = Serializer.DeserializeFromJson(json);
+
+        back.SourceVersionText.Should().Be("40");
+        back.SourcePreamble.Should().Be("/* lead */\n");
+    }
     [Fact]
     public void XmlRoundTrip_ModCommonNullableFields_AreOptional()
     {

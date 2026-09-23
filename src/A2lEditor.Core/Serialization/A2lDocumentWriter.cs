@@ -52,7 +52,15 @@ public sealed class A2lDocumentWriter : IA2lEmitter
             return;
         }
 
-        sw.WriteLine($"ASAP2_VERSION 1 {MinorVersion(doc.Version)}");
+        // S1-fix5b: 语义 emit 先逐字输出文件前导（注释/CANAPE 头/空行），
+        // RawText 为空（新建文档/反序列化重建）时行为与旧版完全一致。
+        if (!string.IsNullOrEmpty(doc.SourcePreamble))
+            sw.Write(doc.SourcePreamble);
+
+        var versionText = !string.IsNullOrEmpty(doc.SourceVersionText)
+            ? doc.SourceVersionText
+            : MinorVersion(doc.Version).ToString(CultureInfo.InvariantCulture);
+        sw.WriteLine($"ASAP2_VERSION 1 {versionText}");
 
         sw.Write("/begin PROJECT ");
         sw.Write(doc.ProjectName);

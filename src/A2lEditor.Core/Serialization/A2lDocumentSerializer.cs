@@ -82,7 +82,10 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         doc.ModCommon is { } mc ? BuildModCommon(mc) : new XElement("ModCommon"),
         new XElement("Modules", doc.Modules.Select(BuildModule)),
         new XElement("RawText", doc.RawText),
-        new XElement("SourceLineCount", doc.SourceLineCount));
+        new XElement("SourceLineCount", doc.SourceLineCount),
+        // S1-fix5b: 源版本数值原文与文件前导随 XML 往返（缺省不写节点，旧文档兼容）。
+        doc.SourceVersionText is { Length: > 0 } ? new XElement("SourceVersionText", doc.SourceVersionText) : null,
+        doc.SourcePreamble is { Length: > 0 } ? new XElement("SourcePreamble", doc.SourcePreamble) : null);
 
     private static XElement BuildModule(A2lModule m) => new("Module",
         new XElement("Name", m.Name),
@@ -367,8 +370,11 @@ internal sealed class A2lDocumentSerializer : IA2lDocumentSerializer
         var rawText = root.Element("RawText")?.Value ?? "";
         var sourceLineCount = (int?)root.Element("SourceLineCount") ?? 0;
 
+        // S1-fix5b: XML 往返带回源版本文本与前导（缺节点 → null，保持旧档兼容）。
         return new A2lDocument(version, projectName, projectComment, headerComment,
-            modCommon, modules, rawText, sourceLineCount);
+            modCommon, modules, rawText, sourceLineCount,
+            SourceVersionText: root.Element("SourceVersionText")?.Value,
+            SourcePreamble: root.Element("SourcePreamble")?.Value);
     }
 
     private static A2lModule ParseModule(XElement elem)

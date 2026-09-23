@@ -17,7 +17,13 @@ public sealed record A2lDocument(
     string? SourceEncoding = null,
     bool HasSemanticEdits = false,
     // S1-T25-fix2: 源文件是否带 BOM（加载时实测），写回时跟随以保字节级零差异（spec §11.8）。
-    bool SourceHasBom = false)
+    bool SourceHasBom = false,
+    // S1-fix5b: 源文件 ASAP2_VERSION 的 minor 数值原文（如 "40"）。语义 emit 优先
+    // 回写原文，null（程序构造/旧档）时回退 Version enum 映射。
+    string? SourceVersionText = null,
+    // S1-fix5b: 文件前导原文——首个 ASAP2_VERSION 行（无版本行时 /begin PROJECT 行）
+    // 之前的全部内容（注释/CANAPE 头/空行），逐字保留；null 时语义 emit 不补前导。
+    string? SourcePreamble = null)
 {
     /// <summary>PROJECT 级未建模块的逐字保留（v0.21 B1）。恒非空。</summary>
     public IReadOnlyList<A2lUnknownBlock> UnknownBlockList =>
