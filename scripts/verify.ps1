@@ -1,4 +1,4 @@
-# scripts/verify.ps1 - 8-stage verification (v0.1.2, S1-T24)
+# scripts/verify.ps1 - 9-stage verification (v0.1.2, S1-T24; S1-fix6 adds Excel stage)
 #
 # Stages:
 # 1. dotnet format check (soft gate; legacy-file exemptions warn-only, see below)
@@ -7,6 +7,7 @@
 # 4. App tests + coverage   — collected + reported, thresholds NOT gated (see note)
 # 5. Integration tests
 # 5b. Cli tests + coverage  — collected + reported, thresholds NOT gated (see note)
+# 5c. Excel tests + coverage — collected + reported, thresholds NOT gated (see note)
 # 6. CLI smoke (valid + invalid + missing file)
 # 7. Package (publish self-contained exe)
 #
@@ -18,7 +19,7 @@
 #   hook gates on (Core.Tests report, deterministic single-module baseline
 #   85.07% line / 72.24% branch). Thresholds come from
 #   docs/superpowers/coverage-config.json (single source of truth).
-# - REPORTED ONLY: stages 4/5b. Their cobertura reports aggregate EVERY product
+# - REPORTED ONLY: stages 4/5b/5c. Their cobertura reports aggregate EVERY product
 #   assembly loaded by the test process (App report: a2l-editor 51.9% /
 #   Core 18.7% / Excel 26.9%; Cli report 33.4% line) — most product code is
 #   intentionally unexercised by those projects, so an 80% aggregate gate is
@@ -119,6 +120,15 @@ $cliLine = Get-CoverageRate $cliResultsDir 'line-rate'
 $cliBranch = Get-CoverageRate $cliResultsDir 'branch-rate'
 Report-CoverageOnly -Name 'Cli' -LineRate $cliLine -BranchRate $cliBranch
 
+Write-Host "=== 5c. Excel tests + coverage (collected + reported) ==="
+$excelResultsDir = Join-Path $ProjectRoot "TestResults/Excel"
+dotnet test $ProjectRoot/tests/A2lEditor.Excel.Tests -c Release --no-build `
+    --collect:"XPlat Code Coverage" --results-directory $excelResultsDir
+if ($LASTEXITCODE -ne 0) { throw "excel tests failed (exit $LASTEXITCODE)" }
+$excelLine = Get-CoverageRate $excelResultsDir 'line-rate'
+$excelBranch = Get-CoverageRate $excelResultsDir 'branch-rate'
+Report-CoverageOnly -Name 'Excel' -LineRate $excelLine -BranchRate $excelBranch
+
 Write-Host "=== 6. CLI smoke ==="
 $cliDll = Join-Path $ProjectRoot "src/A2lEditor.Cli/bin/Release/net8.0/a2l-editor.dll"
 & dotnet $cliDll validate $ProjectRoot/samples/BmsModel.a2l
@@ -134,10 +144,11 @@ Write-Host "=== 7. package ==="
 if ($LASTEXITCODE -ne 0) { throw "package failed (exit $LASTEXITCODE)" }
 
 Write-Host ""
-Write-Host "=== ALL 8 STAGES PASSED ==="
+Write-Host "=== ALL 9 STAGES PASSED ==="
 Write-Host ("Coverage gate (enforced): Core Line {0}% / Branch {1}% vs {2}%/{3}%" -f `
     [math]::Round($coreLine * 100, 2), [math]::Round($coreBranch * 100, 2), `
     [math]::Round($lineThreshold * 100, 2), [math]::Round($branchThreshold * 100, 2))
-Write-Host ("Coverage reported (not gated): App {0}%/{1}%, Cli {2}%/{3}%" -f `
+Write-Host ("Coverage reported (not gated): App {0}%/{1}%, Cli {2}%/{3}%, Excel {4}%/{5}%" -f `
     [math]::Round($appLine * 100, 2), [math]::Round($appBranch * 100, 2), `
-    [math]::Round($cliLine * 100, 2), [math]::Round($cliBranch * 100, 2))
+    [math]::Round($cliLine * 100, 2), [math]::Round($cliBranch * 100, 2), `
+    [math]::Round($excelLine * 100, 2), [math]::Round($excelBranch * 100, 2))
