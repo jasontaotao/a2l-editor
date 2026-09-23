@@ -144,11 +144,11 @@ public sealed partial class Asap131Parser
         // v0.21 B5: 统一编码入口（UtfUnknown 检测）。旧回退块是死代码 ——
         // Encoding.UTF8.GetString 对非法字节从不抛出（替换为 U+FFFD），
         // 且 GetEncoding("GB18030") 在无 CodePages provider 的 .NET 上会抛异常。
-        var (text, encodingWebName) = A2lTextFileReader.ReadText(path);
+        var (text, encodingWebName, hasBom) = A2lTextFileReader.ReadText(path);
         var parseResult = ParseText(text);
         return parseResult.Value is null
             ? parseResult
-            : parseResult with { Value = parseResult.Value with { SourceEncoding = encodingWebName } };
+            : parseResult with { Value = parseResult.Value with { SourceEncoding = encodingWebName, SourceHasBom = hasBom } };
     }
 
     private ParseResult<A2lDocument> Parse()

@@ -132,12 +132,12 @@ public class A2lDocumentWriterTests
             new A2lDocumentWriter().WriteToFile(doc, tmp);
             File.Exists(tmp).Should().BeTrue();
 
-            // BOM check
+            // S1-T25-fix2: 源文件无 BOM → 写回不得塞 BOM（旧"恒写 BOM"断言
+            // 随 v0.20 兼容行为一并废止；字节级零差异锚点在 A2lFileLoadingTests）。
             var bytes = File.ReadAllBytes(tmp);
-            bytes.Length.Should().BeGreaterThanOrEqualTo(3);
-            bytes[0].Should().Be(0xEF);
-            bytes[1].Should().Be(0xBB);
-            bytes[2].Should().Be(0xBF);
+            bytes[0].Should().Be(0x41); // 'A' of "ASAP2_VERSION"
+            bytes[1].Should().Be(0x53); // 'S'
+            bytes[2].Should().Be(0x41); // 'A'
 
             var parsed = Asap131Parser.ParseFile(tmp);
             parsed.Value.Should().NotBeNull();

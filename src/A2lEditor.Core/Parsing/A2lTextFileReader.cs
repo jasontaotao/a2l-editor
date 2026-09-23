@@ -11,7 +11,7 @@ namespace A2lEditor.Core.Parsing;
 /// </summary>
 public static class A2lTextFileReader
 {
-    public static (string Text, string EncodingWebName) ReadText(string path)
+    public static (string Text, string EncodingWebName, bool HasBom) ReadText(string path)
     {
         var bytes = File.ReadAllBytes(path);
         return Decode(bytes);
@@ -19,24 +19,26 @@ public static class A2lTextFileReader
 
     /// <summary>v0.21 C2-1: 异步读入（检测/解码在后台线程——UtfUnknown 检测对大文件是 O(N)，
     /// 不能在调用线程执行）；检测/解码逻辑与同步版共用。</summary>
-    public static async Task<(string Text, string EncodingWebName)> ReadTextAsync(
+    public static async Task<(string Text, string EncodingWebName, bool HasBom)> ReadTextAsync(
         string path, CancellationToken ct = default)
     {
         var bytes = await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false);
         return await Task.Run(() => Decode(bytes), ct).ConfigureAwait(false);
     }
 
-    private static (string Text, string EncodingWebName) Decode(byte[] bytes)
+    private static (string Text, string EncodingWebName, bool HasBom) Decode(byte[] bytes)
     {
         CodePagesEncodingSupport.EnsureRegistered();
         var detected = CharsetDetector.DetectFromBytes(bytes);
         var encoding = ResolveEncoding(detected);
         var text = encoding.GetString(bytes);
-        if (detected.Detected is { HasBOM: true } && text.Length > 0 && text[0] == '\uFEFF')
+        var hasBom = detected.Detected is { HasBOM: true } && text.Length > 0 && text[0] == '\uFEFF';
+        if (hasBom)
         {
             text = text[1..];
         }
-        return (text, encoding.WebName);
+        // S1-T25-fix2: HasBom 随文本带出——写回时 BOM 跟随源形态（spec §11.8 存盘零差异）。
+        return (text, encoding.WebName, hasBom);
     }
 
     private static Encoding ResolveEncoding(DetectionResult result)

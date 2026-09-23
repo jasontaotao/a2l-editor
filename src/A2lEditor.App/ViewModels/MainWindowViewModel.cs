@@ -312,10 +312,11 @@ public partial class MainWindowViewModel : ObservableObject
     {
         string text;
         string encodingWebName;
+        bool hasBom;
         ParseResult<A2lDocument> result;
         try
         {
-            (text, encodingWebName) = await A2lTextFileReader.ReadTextAsync(path);
+            (text, encodingWebName, hasBom) = await A2lTextFileReader.ReadTextAsync(path);
             result = await Asap131Parser.ParseTextAsync(text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -326,7 +327,7 @@ public partial class MainWindowViewModel : ObservableObject
         }
         var doc = result.Value is null
             ? null
-            : result.Value with { SourceEncoding = encodingWebName };
+            : result.Value with { SourceEncoding = encodingWebName, SourceHasBom = hasBom };
         UpdateParseErrors(result);
         if (result.HasFatalErrors || doc is null)
         {

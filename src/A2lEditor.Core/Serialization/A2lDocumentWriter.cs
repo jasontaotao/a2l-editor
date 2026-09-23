@@ -20,23 +20,25 @@ public sealed class A2lDocumentWriter : IA2lEmitter
     {
         // v0.21 B5: 按源文件编码写回（标准编码可解析时）。CodePages-only
         // 编码（如 GB18030）无 provider 不可解析 → 回退 UTF-8，字符零丢失。
-        using var sw = new StreamWriter(path, append: false, ResolveEncoding(doc.SourceEncoding));
+        using var sw = new StreamWriter(path, append: false, ResolveEncoding(doc.SourceEncoding, doc.SourceHasBom));
         WriteToString(doc, sw);
     }
 
-    // v0.21 B5 写回策略：仅对 Unicode 系编码做原编码写回（保真收益明确——
-    // UTF-16/32 源文件不再被转成 UTF-8）。其余编码（含被 UtfUnknown 对纯 ASCII
-    // 文件误检出的 gb18030）统一 UTF-8+BOM：字符零丢失，且与 v0.20 行为兼容。
-    private static Encoding ResolveEncoding(string? sourceEncoding)
+    // v0.21 B5 写回策略（S1-T25-fix2 修订）：仅对 Unicode 系编码做原编码写回（保真收益明确——
+    // UTF-16/32 源文件不再被转成 UTF-8）。UTF-8 路径的 BOM 跟随源文件形态（SourceHasBom）——
+    // spec §11.8 存盘零差异优先于 v0.20 恒写 BOM 的兼容行为（用户人工验收实踩：无 BOM
+    // 真机文件零编辑存盘被塞 3 字节 BOM）。其余编码（含被 UtfUnknown 对纯 ASCII 文件
+    // 误检出的 gb18030）回退 UTF-8，BOM 同样跟随源形态，字符零丢失。
+    private static Encoding ResolveEncoding(string? sourceEncoding, bool sourceHasBom)
     {
         if (string.IsNullOrEmpty(sourceEncoding) ||
             sourceEncoding.Equals("utf-8", StringComparison.OrdinalIgnoreCase) ||
             sourceEncoding.Equals("utf8", StringComparison.OrdinalIgnoreCase) ||
             !sourceEncoding.StartsWith("utf-", StringComparison.OrdinalIgnoreCase))
-            return Encoding.UTF8;
+            return new UTF8Encoding(encoderShouldEmitUTF8Identifier: sourceHasBom);
         A2lEditor.Core.Parsing.CodePagesEncodingSupport.EnsureRegistered();
         try { return Encoding.GetEncoding(sourceEncoding); }
-        catch (ArgumentException) { return Encoding.UTF8; }
+        catch (ArgumentException) { return new UTF8Encoding(encoderShouldEmitUTF8Identifier: sourceHasBom); }
     }
 
     public void WriteToString(A2lDocument doc, TextWriter sw)
