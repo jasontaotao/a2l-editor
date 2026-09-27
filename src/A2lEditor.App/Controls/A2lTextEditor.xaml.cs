@@ -47,7 +47,19 @@ public partial class A2lTextEditor : UserControl
         var ctrl = (A2lTextEditor)d;
         var newText = (string)e.NewValue;
         if (ctrl.Editor.Text != newText)
+        {
+            // 评审 10.3-10：Apply MAP / Format 整体替换 RawText 时，光标与滚动
+            // 位置此前跳回文件头——先存后还，锚定用户原来的阅读/编辑位置。
+            var caretOffset = ctrl.Editor.CaretOffset;
+            var verticalOffset = ctrl.Editor.TextArea.TextView.VerticalOffset;
             ctrl.Editor.Text = newText;
+            if (newText.Length > 0)
+            {
+                ctrl.Editor.CaretOffset = Math.Min(caretOffset, newText.Length);
+                if (verticalOffset > 0)
+                    ctrl.Editor.ScrollToVerticalOffset(verticalOffset);
+            }
+        }
         // v0.21 R3: external clear (File > New) must not leave undo state behind.
         if (string.IsNullOrEmpty(newText))
             ctrl.Editor.Document.UndoStack.ClearAll();

@@ -11,7 +11,7 @@ public class SkeletonCommandTests : IDisposable
 
     public SkeletonCommandTests()
     {
-        _excelPath = System.IO.Path.GetTempFileName() + ".xlsx";
+        _excelPath = TempPaths.NewPath(".xlsx");
         using var workbook = new XLWorkbook();
         var ws = workbook.Worksheets.Add("Sheet1");
         ws.Cell(1, 1).Value = "Name";
@@ -30,7 +30,7 @@ public class SkeletonCommandTests : IDisposable
     [Fact]
     public async Task SkeletonGenerate_ExitsZero()
     {
-        var outputPath = System.IO.Path.GetTempFileName() + ".a2l";
+        var outputPath = TempPaths.NewPath(".a2l");
         try
         {
             var exitCode = await InvokeSkeleton(new[]
@@ -63,12 +63,12 @@ public class SkeletonCommandTests : IDisposable
     [Fact]
     public async Task SkeletonGenerate_CorruptExcel_ExitsTwo()
     {
-        var garbage = System.IO.Path.GetTempFileName() + ".xlsx";
+        var garbage = TempPaths.NewPath(".xlsx");
         await File.WriteAllTextAsync(garbage, "not an excel file at all");
         try
         {
             var exitCode = await InvokeSkeleton(new[]
-                { "skeleton", "generate", garbage, "--output", System.IO.Path.GetTempFileName() + ".a2l" });
+                { "skeleton", "generate", garbage, "--output", TempPaths.NewPath(".a2l") });
             exitCode.Should().Be(2, "unreadable input is an operational error");
         }
         finally { try { File.Delete(garbage); } catch (IOException) { } }
@@ -77,7 +77,7 @@ public class SkeletonCommandTests : IDisposable
     [Fact]
     public async Task SkeletonExport_ExitsZero()
     {
-        var outputPath = System.IO.Path.GetTempFileName() + ".xlsx";
+        var outputPath = TempPaths.NewPath(".xlsx");
         try
         {
             var exitCode = await InvokeSkeleton(new[]

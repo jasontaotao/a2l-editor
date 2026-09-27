@@ -3,6 +3,7 @@ using System.Linq;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Skeleton;
 using A2lEditor.Core.Tests.Diff;
+using A2lEditor.Excel.Tests;
 using ClosedXML.Excel;
 using FluentAssertions;
 using Xunit;
@@ -17,7 +18,7 @@ public class A2lExcelExporterTests
         var doc = DiffFixtures.DocWith(
             measurements: new[] { DiffFixtures.Meas("V"), DiffFixtures.Meas("I") });
 
-        var xlsxPath = Path.GetTempFileName() + ".xlsx";
+        var xlsxPath = TempPaths.NewPath(".xlsx");
         try
         {
             new A2lExcelExporter().Export(doc, xlsxPath);
@@ -48,7 +49,7 @@ public class A2lExcelExporterTests
         var doc = DiffFixtures.DocWith(
             characteristics: new[] { DiffFixtures.Char("Gain", 0x2000) });
 
-        var xlsxPath = Path.GetTempFileName() + ".xlsx";
+        var xlsxPath = TempPaths.NewPath(".xlsx");
         try
         {
             new A2lExcelExporter().Export(doc, xlsxPath);
@@ -74,7 +75,7 @@ public class A2lExcelExporterTests
             measurements: new[] { DiffFixtures.Meas("V"), DiffFixtures.Meas("I") },
             characteristics: new[] { DiffFixtures.Char("C1") });
 
-        var xlsxPath = Path.GetTempFileName() + ".xlsx";
+        var xlsxPath = TempPaths.NewPath(".xlsx");
         try
         {
             new A2lExcelExporter().Export(doc, xlsxPath);
@@ -99,7 +100,7 @@ public class A2lExcelExporterTests
     {
         var doc = DiffFixtures.DocWith();
 
-        var xlsxPath = Path.GetTempFileName() + ".xlsx";
+        var xlsxPath = TempPaths.NewPath(".xlsx");
         try
         {
             new A2lExcelExporter().Export(doc, xlsxPath);
@@ -126,7 +127,7 @@ public class A2lExcelExporterTests
             new A2lCharacteristic("Gain", "d", "VALUE", "Scalar_ULONG", 0x2000, "0", "100", null, null, new LineRange(0, 0)),
         });
 
-        var xlsxPath = Path.GetTempFileName() + ".xlsx";
+        var xlsxPath = TempPaths.NewPath(".xlsx");
         try
         {
             new A2lExcelExporter().Export(doc, xlsxPath);
@@ -148,7 +149,7 @@ public class A2lExcelExporterTests
             new A2lCharacteristic("Gain", "d", "VALUE", "Scalar_ULONG", 0x2000, "0", "100", null, "CM_Gain", new LineRange(0, 0)),
         });
 
-        var xlsxPath = Path.GetTempFileName() + ".xlsx";
+        var xlsxPath = TempPaths.NewPath(".xlsx");
         try
         {
             new A2lExcelExporter().Export(original, xlsxPath);
@@ -162,4 +163,35 @@ public class A2lExcelExporterTests
         }
         finally { if (File.Exists(xlsxPath)) File.Delete(xlsxPath); }
     }
+
+    // 2026-09-27 评审三轮 ③：D 列在 CHARACTERISTIC 行承载的是 RECORD_LAYOUT 后缀名，
+    // 不是数据类型。上一轮为了让导入端"类型白名单"点头，把非枚举后缀（真机的
+    // Scalar_LONG / Scalar_BYTE）抹空 → 导入即降级 Scalar_UBYTE，符号位静默丢失。
+    [Fact]
+    public void ExportImport_Characteristic_KeepsNonEnumRecordLayoutSuffix()
+    {
+        var original = DiffFixtures.DocWith(characteristics: new[]
+        {
+            new A2lCharacteristic("Signed", "d", "VALUE", "Scalar_LONG", 0x2000, "-100", "100", null, "CM_X", new LineRange(0, 0)),
+        });
+
+        var xlsxPath = TempPaths.NewPath(".xlsx");
+        try
+        {
+            new A2lExcelExporter().Export(original, xlsxPath);
+            using (var wb = new XLWorkbook(xlsxPath))
+                wb.Worksheets.First().Cell(2, 4).GetString().Should().Be("LONG",
+                    "后缀原样写出，不许为了过类型白名单而抹空");
+
+            var regenerated = new A2lSkeletonService().GenerateFromExcel(xlsxPath);
+
+            var ch = regenerated.Modules[0].Characteristics.Should().ContainSingle().Subject;
+            ch.RecordLayout.Should().Be("Scalar_LONG", "布局名（含符号性）必须原样回来");
+            regenerated.Modules[0].RecordLayouts.Should()
+                .Contain(rl => rl.Name == "Scalar_LONG",
+                    "引用的 RECORD_LAYOUT 存根要按真实名字生成，不能再硬编码 Scalar_UBYTE");
+        }
+        finally { if (File.Exists(xlsxPath)) File.Delete(xlsxPath); }
+    }
+
 }

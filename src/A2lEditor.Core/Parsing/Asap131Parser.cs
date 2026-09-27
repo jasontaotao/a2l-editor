@@ -211,41 +211,39 @@ public sealed partial class Asap131Parser
 
                 // v0.3: MOD_COMMON (project-level config, e.g. BYTE_ORDER)
                 // appears in PROJECT block, BEFORE any MODULE block.
-                // Other project-level blocks (AXIS_DESCR, USER_RIGHTS, etc.) are
-                // still skipped via SkipToMatchingEnd — out of v0.3 scope.
-                // MODULE blocks are detected up front so the existing MODULE loop
-                // below can handle them — we must NOT swallow them via SkipToMatchingEnd.
-                while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin" &&
-                       _pos + 1 < _tokens.Count && _tokens[_pos + 1].Text != "MODULE")
+                // 2026-09-27 评审 P0-3：原实现是"前导未知块循环 + MODULE 循环"两段式，
+                // MODULE 循环遇到非 MODULE 的 /begin 直接 break——排在 MODULE 之后
+                // 的项目级未知块（IF_DATA 变体等）被静默丢弃。合并为单一分派循环：
+                // 未知块在 MODULE 前后任意位置都原样捕获。
+                while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
                 {
+                    var isModule = _pos + 1 < _tokens.Count && _tokens[_pos + 1].Text == "MODULE";
                     int beginLine = Current.Line, beginCol = Current.Column;  // v0.21 B1
                     Consume(); // /begin
+
+                    if (isModule && Current.Kind == TokenKind.Keyword && Current.Text == "MODULE")
+                    {
+                        Consume(); // MODULE
+                        var module = ParseModule(out var moduleRange);
+                        TryConsumeKeyword("/end");
+                        // S1-T11: MODULE 整块原文随模型走（spec §8.3 对象级保真的模块级数据）。
+                        modules.Add(module with { SourceText = CaptureObjectRaw(beginLine, beginCol) });
+                        continue;
+                    }
+
                     if (TryConsumeKeyword("MOD_COMMON"))
                     {
                         modCommon = ParseModCommonBody(beginLine, beginCol);
+                        continue;
                     }
-                    else
-                    {
-                        // Other project-level blocks (FUNCTION, COMPU_VTAB, …)
-                        // v0.21 B1: 原样捕获，不再静默丢弃。块名不在关键字表时是 Identifier。
-                        var unknownName = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
-                            ? Consume().Text
-                            : "?";
-                        SkipToMatchingEnd();
-                        projectUnknownBlocks.Add(CaptureRawBlock(unknownName, beginLine, beginCol));
-                    }
-                }
 
-                // MODULE blocks
-                while (Current.Kind == TokenKind.Keyword && Current.Text == "/begin")
-                {
-                    int moduleBeginLine = Current.Line, moduleBeginCol = Current.Column;  // S1-T11
-                    Consume();
-                    if (!TryConsumeKeyword("MODULE")) break;  // 与原 while 短路一致
-                    var module = ParseModule(out var moduleRange);
-                    TryConsumeKeyword("/end");
-                    // S1-T11: MODULE 整块原文随模型走（spec §8.3 对象级保真的模块级数据）。
-                    modules.Add(module with { SourceText = CaptureObjectRaw(moduleBeginLine, moduleBeginCol) });
+                    // Other project-level blocks (FUNCTION, COMPU_VTAB, IF_DATA, …)
+                    // v0.21 B1: 原样捕获，不再静默丢弃。块名不在关键字表时是 Identifier。
+                    var unknownName = Current.Kind == TokenKind.Keyword || Current.Kind == TokenKind.Identifier
+                        ? Consume().Text
+                        : "?";
+                    SkipToMatchingEnd();
+                    projectUnknownBlocks.Add(CaptureRawBlock(unknownName, beginLine, beginCol));
                 }
 
                 // v0.3 PATCH: if a MODULE-level MOD_COMMON was found (v1.61 layout like
@@ -604,7 +602,7 @@ public sealed partial class Asap131Parser
         string longId = "";
         if (Current.Kind == TokenKind.StringLiteral) longId = Consume().Text;
 
-        var dataType = ParseDataType(out var dt) ? dt : A2lDataType.UBYTE;
+        var dataType = ParseDataType(out var dt, out var rawDataType) ? dt : A2lDataType.UBYTE;
         var compuMethod = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         var resolution = ParseNumber();
         var accuracy = ParseNumber();
@@ -644,7 +642,10 @@ public sealed partial class Asap131Parser
             Format: attrs.Format,
             ExtLowerLimit: attrs.ExtLower,
             ExtUpperLimit: attrs.ExtUpper,
-            IsReadOnly: attrs.ReadOnly ? true : null);
+            IsReadOnly: attrs.ReadOnly ? true : null)
+        {
+            RawDataType = rawDataType,
+        };
     }
 
     private A2lCharacteristic ParseCharacteristic(int beginLine, int beginCol)
@@ -699,7 +700,7 @@ public sealed partial class Asap131Parser
         var tail = new CharacteristicTail();
         ConsumeCharacteristicTail(tail);
         TryConsumeKeyword("/end");
-        ConsumeBlockName("CHARACTERISTIC");
+        ConsumeBlockName(BlockTypes.Characteristic.Keyword);
         return new A2lCharacteristic(name, longId, type, recordLayout, addr, lo, hi,
             maxDiff, conversion, new LineRange(startLine, Current.Line), addrText,
             tail.AxisDescrs,
@@ -741,10 +742,11 @@ public sealed partial class Asap131Parser
         var recordLayout = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
 
         // MaxDiff 与 ParseCharacteristic 同一歧义规则：数值仅在后面跟标识符时才吃。
-        // 注意：A2lAxisPts 模型没有 MaxDiff 字段——真机上的这个数值槽位（未建模）
-        // 在此被跳过（brief 明确"不加字段，只修解析"）。
+        // 2026-09-27 评审 P1-5（§7-1）：MaxDiff 槽位建模范——此前被跳过，编辑入口
+        // 落地后语义 emit 会丢位置项。
+        string? maxDiff = null;
         if (Current.Kind == TokenKind.Number && Peek(1).Kind == TokenKind.Identifier)
-            Consume();
+            maxDiff = Consume().Text;
         var compuMethod = Current.Kind == TokenKind.Identifier ? Consume().Text : "";
         // S1-T12（§4.8）：点数缺失/溢出时留空（null）+ 警告，不拿 0 凑数。
         int? n = null;
@@ -777,7 +779,8 @@ public sealed partial class Asap131Parser
             CaptureObjectRaw(beginLine, beginCol), JoinTail(tail),
             Format: attrs.Format,
             ExtLowerLimit: attrs.ExtLower,
-            ExtUpperLimit: attrs.ExtUpper);
+            ExtUpperLimit: attrs.ExtUpper,
+            MaxDiff: maxDiff);
     }
 
     private A2lAxisPtsX ParseAxisPtsX()
@@ -999,7 +1002,8 @@ public sealed partial class Asap131Parser
         var name = Current.Kind == TokenKind.Identifier ? Consume().Text : "<error>";
         var entries = new List<RecordLayoutEntry>();
         var tail = new List<string>();   // S1-T11: 模型没吃的行原样保留
-        while (!(Current.Kind == TokenKind.Keyword && Current.Text == "/end"))
+        while (!(Current.Kind == TokenKind.Keyword && Current.Text == "/end") &&
+               Current.Kind != TokenKind.Eof)
         {
             if (Current.Kind == TokenKind.Identifier || Current.Kind == TokenKind.Keyword)
             {
@@ -1536,22 +1540,39 @@ public sealed partial class Asap131Parser
             new LineRange(startLine, Current.Line));
     }
 
-    private bool ParseDataType(out A2lDataType dt)
+    /// <summary>
+    /// 数据类型读取（2026-09-27 评审三轮 ③）：不在 <see cref="A2lDataType"/> 表里的
+    /// 类型名（真机存在 A_UINT / BYTE / S_LONG 这类厂商扩展名）一边按最接近的 UBYTE
+    /// 建模型（可解码、可显示），一边把原文 token 交出去随模型走——语义 emit / 行级
+    /// 补丁重建整块时按原文写回，不再出现"警告说保真、落盘改 UBYTE"的自相矛盾。
+    /// 已知类型名一律 rawName = null（不新增第二事实源）。
+    /// </summary>
+    private bool ParseDataType(out A2lDataType dt, out string? rawName)
     {
         dt = A2lDataType.UBYTE;
+        rawName = null;
         if (Current.Kind != TokenKind.Identifier) return false;
-        dt = Current.Text switch
+        switch (Current.Text)
         {
-            "UBYTE" => A2lDataType.UBYTE,
-            "SBYTE" => A2lDataType.SBYTE,
-            "UWORD" => A2lDataType.UWORD,
-            "SWORD" => A2lDataType.SWORD,
-            "ULONG" => A2lDataType.ULONG,
-            "SLONG" => A2lDataType.SLONG,
-            "FLOAT32_IEEE" => A2lDataType.FLOAT32_IEEE,
-            "FLOAT64_IEEE" => A2lDataType.FLOAT64_IEEE,
-            _ => A2lDataType.UBYTE
-        };
+            case "UBYTE": dt = A2lDataType.UBYTE; break;
+            case "SBYTE": dt = A2lDataType.SBYTE; break;
+            case "UWORD": dt = A2lDataType.UWORD; break;
+            case "SWORD": dt = A2lDataType.SWORD; break;
+            case "ULONG": dt = A2lDataType.ULONG; break;
+            case "SLONG": dt = A2lDataType.SLONG; break;
+            case "FLOAT32_IEEE": dt = A2lDataType.FLOAT32_IEEE; break;
+            case "FLOAT64_IEEE": dt = A2lDataType.FLOAT64_IEEE; break;
+            // 2026-09-27 评审 P0：BOOLEAN 是 ASAP2 合法类型，不许再静默塌缩成 UBYTE
+            //（真机 load→save 即改写，§10.3-2）。
+            case "BOOLEAN": dt = A2lDataType.BOOLEAN; break;
+            default:
+                rawName = Current.Text;
+                _errors.Add(Error(
+                    $"Data type '{rawName}' is not modelled — decoded as UBYTE, " +
+                    $"written back verbatim as {rawName}",
+                    ErrorSeverity.Warning));
+                break;
+        }
         Consume();
         return true;
     }
@@ -1604,8 +1625,10 @@ public sealed partial class Asap131Parser
 
     private void SkipToMatchingEnd()
     {
+        // 粘滞 EOF 下 _pos 钳在最后一个 token（Eof）——循环条件即"Current 不是 Eof"，
+        // 否则 depth>0 的截断块会在 Eof 上永远自旋（原来靠越界异常退出，fuzz P2 修）。
         int depth = 1;
-        while (_pos < _tokens.Count && depth > 0)
+        while (_pos < _tokens.Count - 1 && depth > 0)
         {
             if (Current.Kind == TokenKind.Keyword)
             {
@@ -1622,8 +1645,19 @@ public sealed partial class Asap131Parser
             Consume();
     }
 
-    private Token Current => _tokens[_pos];
-    private Token Consume() => _tokens[_pos++];
+    // P2 fuzz 修复（2026-09-27）：Eof 粘滞——Consume/Current 永不越过最后一个
+    // token（lexer 只在末尾放一个 Eof）。此前任何"读到 Eof 还继续吃"的裸循环
+    // （如 ParseRecordLayout 的尾巴循环，被字节翻转变异删掉 /end 后触发）都会
+    // _tokens[_pos] 越界崩掉整个解析。粘滞 EOF 是流级硬地板，各循环的 Eof
+    // 终止判据防自旋。
+    private Token Current => _tokens[Math.Min(_pos, _tokens.Count - 1)];
+
+    private Token Consume()
+    {
+        var token = _tokens[_pos];
+        if (_pos < _tokens.Count - 1) _pos++;
+        return token;
+    }
 
     // S1-T4: 单步前视——MaxDiff vs LowerLimit 的歧义消解需要看下一个 token。
     private Token Peek(int offset)

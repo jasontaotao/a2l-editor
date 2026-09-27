@@ -1,0 +1,23 @@
+<Window x:Class="A2lEditor.App.Views.MapApplyReportDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MAP applied" Width="580" Height="440"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <DockPanel Margin="8">
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <TextBlock x:Name="SkippedBlock" TextWrapping="Wrap" Foreground="DarkOrange"/>
+            <Button Content="Close" Width="90" HorizontalAlignment="Right" Click="OnClose" Margin="0,6,0,0"/>
+        </StackPanel>
+        <!-- P1-5（评审 §5.2-4）：Apply MAP 之后逐条可复核：对象名 + 旧地址 → 新地址 + 行号 -->
+        <ListView x:Name="RowsList">
+            <ListView.View>
+                <GridView>
+                    <GridViewColumn Header="Object" DisplayMemberBinding="{Binding ObjectName}" Width="230"/>
+                    <GridViewColumn Header="Old" DisplayMemberBinding="{Binding OldAddress}" Width="110"/>
+                    <GridViewColumn Header="New" DisplayMemberBinding="{Binding NewAddress}" Width="110"/>
+                    <GridViewColumn Header="Line" DisplayMemberBinding="{Binding Line}" Width="70"/>
+                </GridView>
+            </ListView.View>
+        </ListView>
+    </DockPanel>
+</Window>

@@ -51,6 +51,38 @@ public class MapCommandsTests
         output.Should().Contain("0x8000000");
     }
 
+    // 2026-09-27 评审 P0-2（实验 1）：0 更新 = 有可上报发现（覆盖缺失）——不写盘、
+    // 退出码 1。此前 0/6 匹配仍整文件重写并转码（684KB→700KB）且 exit 0。
+    [Fact]
+    public async Task MapUpdate_ZeroUpdates_DoesNotWrite_ExitsOne()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "a2l-cli-map-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            // A2L 不含 map 里的任何符号 → 0 matched
+            const string docText =
+                "/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n" +
+                "/begin MEASUREMENT Unrelated_Signal \"d\" UBYTE CM 1 1 0 100 ECU_ADDRESS 0x1000\n" +
+                "/end MEASUREMENT\n/end MODULE\n/end PROJECT\n";
+            var a2lPath = Path.Combine(tempDir, "zero.a2l");
+            await File.WriteAllTextAsync(a2lPath, docText);
+            var before = await File.ReadAllBytesAsync(a2lPath);
+            var outPath = Path.Combine(tempDir, "out.a2l");
+
+            var exitCode = await InvokeCli("map", "update", a2lPath,
+                Path.Combine("samples", "MiniMapFixture.iar.map"), "--no-dry-run", "--output", outPath);
+
+            exitCode.Should().Be(1, "0 更新=有可上报发现（ExitCodes.Findings）");
+            File.Exists(outPath).Should().BeFalse("0 更新不得写盘");
+            (await File.ReadAllBytesAsync(a2lPath)).Should().Equal(before, "输入文件字节不动");
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
     private static async Task<int> InvokeCli(params string[] args)
     {
         var root = new System.CommandLine.RootCommand

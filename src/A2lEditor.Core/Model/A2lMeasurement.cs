@@ -28,6 +28,15 @@ public sealed record A2lMeasurement(
     bool? IsReadOnly = null)
 {
     /// <summary>
+    /// 数据类型原文 token（2026-09-27 评审三轮 ③）。仅当源文件写的类型名不在
+    /// <see cref="A2lDataType"/> 里时才非空（真机存在 A_UINT / BYTE / S_LONG 这类
+    /// 厂商扩展名）：模型枚举仍按最接近的 UBYTE 走（可解码），但语义 emit 必须
+    /// 按这个原文写回——否则一次 MAP 回填就把用户的类型名改写没了。
+    /// 已知类型名恒 null（不新增第二事实源）。
+    /// </summary>
+    public string? RawDataType { get; init; }
+
+    /// <summary>
     /// 显式编辑入口（冻结规则）：改地址必须走这里——自动清掉 SourceText，
     /// 保证语义 emit 生效；BodyTail 原样保留（FORMAT 等不丢）。禁止调用方手搓
     /// <c>with { SourceText = null }</c>。

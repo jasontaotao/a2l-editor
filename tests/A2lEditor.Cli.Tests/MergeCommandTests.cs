@@ -30,7 +30,7 @@ public class MergeCommandTests
     [Fact]
     public async Task MergeApply_ParseFailure_ExitsTwo()
     {
-        var garbage = Path.GetTempFileName() + ".a2l";
+        var garbage = TempPaths.NewPath(".a2l");
         const string garbageText = "/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n/begin MEASUREMENT X\n";
         await File.WriteAllTextAsync(garbage, garbageText);
         try

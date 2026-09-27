@@ -12,7 +12,9 @@ namespace A2lEditor.Core.Tests.Parsing;
 /// </summary>
 public class A2lFileLoadingTests : IDisposable
 {
-    private readonly string _path = System.IO.Path.GetTempFileName() + ".a2l";
+    // 评审 10.3-12：GetTempFileName()+".a2l" 会永久残留 0 字节 .tmp——用不落盘的唯一路径。
+    private readonly string _path =
+        System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"a2l-editor-test-{Guid.NewGuid():N}.a2l");
 
     public void Dispose()
     {
@@ -85,24 +87,23 @@ public class A2lFileLoadingTests : IDisposable
     }
 
     [Fact]
-    public void Writer_NonUnicodeSourceEncoding_FallsBackToUtf8()
+    public void Writer_NonUnicodeSourceEncoding_IsWrittenBackAsIs()
     {
-        // 写回策略（v0.21 B5，S1-T25-fix2 修订）：仅 Unicode 系编码做原编码写回；
-        // 回退 UTF-8 时 BOM 跟随源形态（spec §11.8 存盘零差异优先于 v0.20 恒写 BOM）。
-        // 无 BOM 源 → 不写 BOM。
+        // 2026-09-27 评审 P0-2（取代旧"非 Unicode 一律回退 UTF-8"契约）：CodePages
+        // 编码（gb18030 等）按源编码写回——零编辑存盘 = 逐字节一致，不再整文件转码。
         var doc = Asap131Parser.ParseText(MinimalDoc).Value! with { SourceEncoding = "gb18030" };
 
-        new A2lDocumentWriter().WriteToFile(doc, _path);
+        var used = new A2lDocumentWriter().WriteToFile(doc, _path);
 
-        File.ReadAllBytes(_path)[0].Should().NotBe(0xEF,
-            "无 BOM 源回退 UTF-8 不得塞 BOM（用户人工验收实踩的 3 字节差异）");
-        File.ReadAllText(_path).Should().Contain("中文注释");
+        used.CodePage.Should().Be(54936, "gb18030 源必须按 gb18030 写回（评审实验 1）");
+        File.ReadAllBytes(_path).Should().Equal(Encoding.GetEncoding("GB18030").GetBytes(MinimalDoc));
+        File.ReadAllText(_path, Encoding.GetEncoding("GB18030")).Should().Contain("中文注释");
     }
 
     [Fact]
-    public void Writer_NonUnicodeSourceEncoding_BomFollowsSource()
+    public void Writer_NonUnicodeSourceEncoding_NoPhantomBom()
     {
-        // 有 BOM 源 → 回退 UTF-8 写回时 BOM 保留。
+        // GB18030 没有 BOM 概念——SourceHasBom 标志不得催生 UTF-8 BOM 字节。
         var doc = Asap131Parser.ParseText(MinimalDoc).Value! with
         {
             SourceEncoding = "gb18030",
@@ -111,9 +112,9 @@ public class A2lFileLoadingTests : IDisposable
 
         new A2lDocumentWriter().WriteToFile(doc, _path);
 
-        File.ReadAllBytes(_path)[..3].Should().Equal(new byte[] { 0xEF, 0xBB, 0xBF },
-            "BOM 跟随源形态，转码不改变 BOM 有无");
-        File.ReadAllText(_path).Should().Contain("中文注释");
+        File.ReadAllBytes(_path)[0].Should().NotBe(0xEF,
+            "GB18030 写回不得出现 UTF-8 BOM（用户人工验收实踩的 3 字节差异）");
+        File.ReadAllText(_path, Encoding.GetEncoding("GB18030")).Should().Contain("中文注释");
     }
 
     [Fact]

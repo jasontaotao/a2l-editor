@@ -26,12 +26,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Match the dev-box toolchain (10.0.x, same choice as peakcan-host CI);
-      # the solution targets net8.0 which builds fine on the newer SDK.
-      - name: Setup .NET 10 SDK
+      # 评审 10.3-9：SDK 由 global.json 锁定（10.0 主次版本带），CI 与开发机同源，
+      # 不再漂浮在 setup-dotnet 的 "10.0.x" 上。net8.0 目标在 10.x SDK 下构建。
+      - name: Setup .NET SDK
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
 
       - name: Restore
         run: dotnet restore a2l-editor.sln
@@ -42,17 +42,21 @@ jobs:
       # Test + coverage for ALL test projects (Core/App/Excel/Cli/Integration).
       # coverlet.collector PackageReference is present in Core/App/Cli test
       # projects; Integration/Excel runs contribute no XML (by design).
+      # Category!=Slow：计时上界用例只在本机无插桩 run（pre-commit 第 1 步）执行，
+      # 插桩下墙钟失真（实测 16 s vs 5 s 上界）。
       - name: Test + Coverage
-        run: dotnet test a2l-editor.sln -c Release --no-build --nologo --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --results-directory TestResults
+        run: dotnet test a2l-editor.sln -c Release --no-build --nologo --filter "Category!=Slow" --logger "trx;LogFileName=test-results.trx" --collect:"XPlat Code Coverage" --results-directory TestResults
 
       # Deterministic coverage gate subject: A2lEditor.Core.Tests' own report
       # (single product module; whole-solution XML selection is completion-order
       # dependent — see scripts/pre-commit). Enforces line 80% / branch 70%
       # from docs/superpowers/coverage-config.json (spec §11.8).
+      # Category!=Slow: TimingBoundTests 的墙钟上界在插桩下失真（同 pre-commit）。
       - name: Enforce coverage floor (Core)
         shell: pwsh
         run: |
           dotnet test tests/A2lEditor.Core.Tests -c Release --no-build --nologo `
+            --filter "Category!=Slow" `
             --collect:"XPlat Code Coverage" --results-directory TestResults/core-gate
           pwsh scripts/verify-coverage.ps1 -XmlPattern "TestResults/core-gate/*/coverage.cobertura.xml"
 

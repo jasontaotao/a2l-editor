@@ -65,24 +65,29 @@ public sealed class A2lSkeletonService : IA2lSkeletonService
             var resolution = GetCellString(row, 9, "0");
             var accuracy = GetCellString(row, 10, "0");
 
-            var dataType = ParseDataType(dataTypeStr, row.RowNumber());
             var ecuAddress = ParseHexAddress(ecuAddrStr, row.RowNumber());
 
             if (!string.IsNullOrEmpty(compuMethod))
                 compuMethodNames.Add(compuMethod);
 
-            if (string.Equals(blockType, "CHARACTERISTIC", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(blockType, BlockTypes.Characteristic.Keyword, StringComparison.OrdinalIgnoreCase))
             {
-                // 用 D 列 DataType 选择 RECORD_LAYOUT 名称
+                // D 列在 CHARACTERISTIC 行承载的是 RECORD_LAYOUT 后缀名，不是数据类型
+                // （2026-09-27 评审三轮 ③）：原样透传，不拿 MEASUREMENT 的类型白名单去
+                // 拦它。上一轮为了过白名单把非枚举后缀抹空，Scalar_LONG 导入即降级成
+                // Scalar_UBYTE——符号位就这么没了。
                 var recordLayout = string.IsNullOrEmpty(dataTypeStr)
                     ? "Scalar_UBYTE"
-                    : "Scalar_" + dataTypeStr.ToUpperInvariant();
+                    : "Scalar_" + dataTypeStr.Trim().ToUpperInvariant();
                 characteristics.Add(new A2lCharacteristic(
                     name, longId, "VALUE", recordLayout, ecuAddress,
                     lower, upper, null, null, new LineRange(0, 0)));
             }
             else
             {
+                // MEASUREMENT 的 D 列必须映射到 A2lDataType：非法值带行号抛
+                // FormatException（v0.21 B4 口径不动，手填表格的打错字要响）。
+                var dataType = ParseDataType(dataTypeStr, row.RowNumber());
                 measurements.Add(new A2lMeasurement(
                     name, longId, dataType, compuMethod,
                     resolution, accuracy, lower, upper,
@@ -140,17 +145,17 @@ public sealed class A2lSkeletonService : IA2lSkeletonService
     }
 
     // v0.21 B4: 非法输入不再静默回退 UBYTE —— 带行号抛 FormatException。
-    private static readonly string[] KnownDataTypes =
-    {
-        "UBYTE", "SBYTE", "UWORD", "SWORD", "ULONG", "SLONG", "FLOAT32_IEEE", "FLOAT64_IEEE",
-    };
+    // 2026-09-27 评审 P1-1（收窄版）：白名单从 A2lDataType 枚举生成——导出端写出的
+    // 类型名（含 BOOLEAN）与导入端白名单永远同源，实验 2 的"自家导出自家不认"不再发生。
+    private static readonly HashSet<string> KnownDataTypes =
+        new(Enum.GetNames(typeof(A2lDataType)), StringComparer.OrdinalIgnoreCase);
 
     private static A2lDataType ParseDataType(string s, int rowNumber)
     {
         if (string.IsNullOrEmpty(s)) return A2lDataType.UBYTE;
         var upper = s.Trim().ToUpperInvariant();
-        return KnownDataTypes.Contains(upper)
-            ? Enum.Parse<A2lDataType>(upper)
+        return Enum.TryParse(upper, ignoreCase: true, out A2lDataType dt)
+            ? dt
             : throw new FormatException($"Unknown data type '{s}' at Excel row {rowNumber}.");
     }
 
@@ -182,22 +187,31 @@ public sealed class A2lSkeletonService : IA2lSkeletonService
             new[] { module }, "", 0);
     }
 
-    /// <summary>根据 measurements/characteristics 中的数据类型构建 RECORD_LAYOUT 列表。</summary>
+    /// <summary>
+    /// 按引用生成 RECORD_LAYOUT 列表：MEASUREMENT 取数据类型，CHARACTERISTIC 取它
+    /// 真正引用的布局名（2026-09-27 评审三轮 ③——此前 CHARACTERISTIC 一律按 "UBYTE"
+    /// 造，D 列写 LONG 的行引用 Scalar_LONG 而表里只有 Scalar_UBYTE，引用直接悬空）。
+    /// </summary>
     private static List<A2lRecordLayout> BuildRecordLayouts(
         List<A2lMeasurement> measurements, List<A2lCharacteristic> characteristics)
     {
-        var dts = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var m in measurements) dts.Add(m.DataType.ToString());
-        foreach (var c in characteristics) dts.Add("UBYTE");  // CHARACTERISTIC 默认 Scalar_UBYTE
+        var layoutNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var m in measurements)
+            layoutNames.Add("Scalar_" + m.DataType);
+        foreach (var c in characteristics)
+            layoutNames.Add(c.RecordLayout);
 
         var layouts = new List<A2lRecordLayout>();
-        foreach (var dt in dts.OrderBy(x => x))
+        foreach (var layoutName in layoutNames.OrderBy(x => x, StringComparer.Ordinal))
         {
+            var typeToken = layoutName.StartsWith("Scalar_", StringComparison.Ordinal)
+                ? layoutName["Scalar_".Length..]
+                : "UBYTE";
             layouts.Add(new A2lRecordLayout(
-                $"Scalar_{dt}",
+                layoutName,
                 new[]
                 {
-                    new RecordLayoutEntry("FNC_VALUES", 1, dt, "COLUMN_DIR", "DIRECT", null, null),
+                    new RecordLayoutEntry("FNC_VALUES", 1, typeToken, "COLUMN_DIR", "DIRECT", null, null),
                 },
                 new LineRange(0, 0)));
         }

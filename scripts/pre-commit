@@ -26,7 +26,9 @@ dotnet test a2l-editor.sln --nologo --verbosity quiet
 # block the commit when no XML is produced (verify-coverage.ps1 is fail-open
 # by design — it exits 0 on missing/unparsable XML, which must not happen here).
 rm -rf TestResults/hook-core
-dotnet test tests/A2lEditor.Core.Tests --collect:"XPlat Code Coverage" --results-directory ./TestResults/hook-core --nologo --verbosity quiet
+# Category!=Slow: TimingBoundTests 的墙钟上界在覆盖率插桩下失真（实测 SaveGuard
+# 链 16 s vs 5 s 上界，无插桩 368 ms）——计时用例由第 1) 步的无插桩 run 执行。
+dotnet test tests/A2lEditor.Core.Tests --filter "Category!=Slow" --collect:"XPlat Code Coverage" --results-directory ./TestResults/hook-core --nologo --verbosity quiet
 if ! ls TestResults/hook-core/*/coverage.cobertura.xml >/dev/null 2>&1; then
     echo "[pre-commit] No coverage XML produced; commit blocked (fail-closed)"
     exit 1

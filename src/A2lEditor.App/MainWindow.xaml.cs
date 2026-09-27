@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using A2lEditor.App.Controls;
 using A2lEditor.App.Highlighting;
+using A2lEditor.App.ObjectDetails;
 using A2lEditor.App.ViewModels;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
@@ -61,6 +62,9 @@ public partial class MainWindow : Window
                 TextEditor.ScrollToLine(line);
                 TextEditor.HighlightLine(line);
             };
+
+            // P1-5: Apply MAP 后弹逐条清单（对象名 + 旧地址 → 新地址 + 行号）。
+            vm.MapApplyReportRequested += ShowMapApplyReport;
 
             // Attach syntax highlighter (classification runs off the UI thread, C2-4).
             _highlighter = new A2lSyntaxHighlighter
@@ -122,6 +126,9 @@ public partial class MainWindow : Window
 
     private void ModuleTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
     {
+        // P1-2：详情面板跟随选中行（与跳转并行，不再只有"跳行"一个动作）。
+        UpdateDetailsPanel(e.NewValue as TreeViewItem);
+
         if (e.NewValue is TreeViewItem item && item.Tag is A2lMeasurement meas && meas.SourceLines.Start > 0)
         {
             _vm?.JumpToLineCommand.Execute(meas.SourceLines.Start);
@@ -130,6 +137,52 @@ public partial class MainWindow : Window
         {
             _vm?.JumpToLineCommand.Execute(ch.SourceLines.Start);
         }
+    }
+
+    // --- P1-2: 详情面板 --------------------------------------------------------
+
+    private void UpdateDetailsPanel(TreeViewItem? item)
+    {
+        var module = item is null ? null : FindModule(item);
+        if (item is null || module is null)
+        {
+            DetailsPanel.Show(Array.Empty<DetailRow>());
+            DetailsPanel.SetConversion(null);
+            return;
+        }
+        switch (item.Tag)
+        {
+            case A2lModule m:
+                DetailsPanel.Show(ObjectDetailsBuilder.Build(module, m));
+                DetailsPanel.SetConversion(null);
+                break;
+            case A2lMeasurement meas:
+                DetailsPanel.Show(ObjectDetailsBuilder.Build(module, meas));
+                DetailsPanel.SetConversion(module.CompuMethods.FirstOrDefault(c => c.Name == meas.CompuMethod));
+                break;
+            case A2lCharacteristic ch:
+                DetailsPanel.Show(ObjectDetailsBuilder.Build(module, ch));
+                DetailsPanel.SetConversion(module.CompuMethods.FirstOrDefault(c => c.Name == ch.Conversion));
+                break;
+            default:
+                DetailsPanel.Show(Array.Empty<DetailRow>());
+                DetailsPanel.SetConversion(null);
+                break;
+        }
+    }
+
+    private static A2lModule? FindModule(TreeViewItem item)
+    {
+        for (var cur = item; cur is not null; cur = cur.Parent as TreeViewItem)
+            if (cur.Tag is A2lModule m) return m;
+        return null;
+    }
+
+    // --- P1-5: Apply MAP 逐条清单 ----------------------------------------------
+
+    private void ShowMapApplyReport(MapApplyReport report)
+    {
+        new Views.MapApplyReportDialog(report) { Owner = this }.ShowDialog();
     }
 
     // --- v0.7 drag-and-drop ---------------------------------------------------
@@ -255,6 +308,19 @@ public partial class MainWindow : Window
     private void OnDiffFiles(object sender, ExecutedRoutedEventArgs e)
     {
         var dialog = new Views.DiffReportDialog { Owner = this };
+        // P1-4：diff 条目双击跳转——目标文件是编辑器当前文件才跳，
+        // 否则只提示（不开新文件，避免覆盖未保存的编辑现场）。
+        dialog.NavigateToFileLineRequested += (path, line) =>
+        {
+            var vm = ViewModel;
+            if (vm is null) return;
+            if (string.Equals(vm.FilePath, path, StringComparison.OrdinalIgnoreCase))
+                vm.JumpToLineCommand.Execute(line);
+            else
+                MessageBox.Show(this,
+                    $"Target file is not open in the editor, jump skipped:\n{path}",
+                    "Diff Jump", MessageBoxButton.OK, MessageBoxImage.Information);
+        };
         dialog.ShowDialog();
     }
 

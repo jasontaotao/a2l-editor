@@ -1,7 +1,7 @@
 <Window x:Class="A2lEditor.App.Views.DiffReportDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="A2L Diff Report" Height="550" Width="780"
+        Title="A2L Diff Report" Height="650" Width="860"
         WindowStartupLocation="CenterOwner">
     <DockPanel Margin="8">
         <!-- Toolbar -->
@@ -21,6 +21,32 @@
         <Border DockPanel.Dock="Top" Background="#F0F0F0" Padding="8,4" Margin="0,0,0,6">
             <TextBlock x:Name="SummaryBlock" Text="Select two .a2l files and click Compare."
                        FontWeight="SemiBold" />
+        </Border>
+
+        <!-- P1-4: filter + jumpable result list -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
+            <Label Content="Filter:" DockPanel.Dock="Left" />
+            <TextBox x:Name="FilterBox" Width="240" TextChanged="OnFilterChanged"
+                     ToolTip="Filter by module / block type / name / kind" DockPanel.Dock="Left" />
+            <TextBlock x:Name="FilterCountBlock" VerticalAlignment="Center" Margin="8,0,0,0"
+                       Foreground="#555" Text="" />
+        </DockPanel>
+
+        <Border DockPanel.Dock="Top" BorderBrush="#CCC" BorderThickness="1" Margin="0,0,0,6"
+                MaxHeight="220">
+            <ListView x:Name="EntriesList" MouseDoubleClick="OnEntryDoubleClick"
+                      ToolTip="Double-click a row to jump to the block's line">
+                <ListView.View>
+                    <GridView>
+                        <GridViewColumn Header="Module" Width="130" DisplayMemberBinding="{Binding Module}" />
+                        <GridViewColumn Header="Block" Width="130" DisplayMemberBinding="{Binding BlockType}" />
+                        <GridViewColumn Header="Name" Width="240" DisplayMemberBinding="{Binding BlockName}" />
+                        <GridViewColumn Header="Kind" Width="80" DisplayMemberBinding="{Binding Kind}" />
+                        <GridViewColumn Header="Base line" Width="70" DisplayMemberBinding="{Binding BaselineLine}" />
+                        <GridViewColumn Header="Comp line" Width="70" DisplayMemberBinding="{Binding ComparedLine}" />
+                    </GridView>
+                </ListView.View>
+            </ListView>
         </Border>
 
         <!-- Report -->

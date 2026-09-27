@@ -115,7 +115,8 @@ public partial class MainWindowViewModelTests
     {
         var dialog = new Mock<IDialogService>();
         var vm = new MainWindowViewModel(dialog.Object);
-        var path = Path.GetTempFileName() + ".a2l";
+        // 评审 10.3-12：GetTempFileName()+".a2l" 会永久残留 0 字节 .tmp——用不落盘的唯一路径。
+        var path = Path.Combine(Path.GetTempPath(), $"a2l-editor-test-{Guid.NewGuid():N}.a2l");
         await File.WriteAllTextAsync(path, "ASAP2_VERSION  1 31\n/begin PROJECT P \"c\"\n/end PROJECT\n");
         try
         {
@@ -172,6 +173,8 @@ public partial class MainWindowViewModelTests
     public void NewFile_ResetsAllEditorState()
     {
         var mockDlg = new Mock<IDialogService>();
+        // 评审 10.3-5：脏文档过 File > New 闸门需用户确认。
+        mockDlg.Setup(d => d.Confirm("a2l-editor", It.IsAny<string>())).Returns(true);
         var vm = new MainWindowViewModel(mockDlg.Object);
         vm.RawText = "/begin PROJECT \"stale\" /end PROJECT";
         vm.Title = "a2l-editor — stale.a2l";
@@ -186,6 +189,40 @@ public partial class MainWindowViewModelTests
         vm.IsDirty.Should().BeFalse();
         vm.ModuleSummary.Should().BeEmpty();
         vm.StatusMessage.Should().Be("New file");
+    }
+
+    [Fact]
+    public void NewFile_DirtyAndUserDeclines_KeepsCurrentDocument()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.Confirm("a2l-editor", It.IsAny<string>())).Returns(false);
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        vm.RawText = "/begin PROJECT \"keep\" /end PROJECT";
+        vm.IsDirty = true;
+
+        vm.NewFile();
+
+        vm.RawText.Should().Be("/begin PROJECT \"keep\" /end PROJECT");
+        vm.IsDirty.Should().BeTrue();
+        vm.StatusMessage.Should().Contain("unsaved changes");
+    }
+
+    [Fact]
+    public async Task OpenRecent_DirtyAndUserDeclines_DoesNotLoad()
+    {
+        var mockDlg = new Mock<IDialogService>();
+        mockDlg.Setup(d => d.Confirm("a2l-editor", It.IsAny<string>())).Returns(false);
+        var vm = new MainWindowViewModel(mockDlg.Object);
+        var path = Path.Combine(SamplesDir(), "BmsModel.a2l");
+
+        vm.RawText = "/begin PROJECT \"dirty\" /end PROJECT";
+        vm.IsDirty = true;
+        await vm.OpenRecentCommand.ExecuteAsync(path);
+
+        vm.RawText.Should().Be("/begin PROJECT \"dirty\" /end PROJECT");
+        vm.FilePath.Should().BeEmpty();
+        vm.StatusMessage.Should().Contain("unsaved changes");
+        mockDlg.Verify(d => d.Confirm("a2l-editor", It.IsAny<string>()), Times.Once);
     }
 
     [Fact]

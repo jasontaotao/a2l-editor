@@ -39,19 +39,25 @@ public sealed class ContractSet
         _byName = byName;
     }
 
+    // P1-1：可寻址对象块从 BlockTypes 注册表枚举——加一类对象在这里只多一行。
     private static IReadOnlyList<ValueContract> BuildAll(A2lDocument doc)
     {
         var all = new List<ValueContract>();
         foreach (var module in doc.Modules)
         {
-            foreach (var m in module.Measurements)
-                all.Add(ValueContractFactory.For(doc, m));
-            foreach (var c in module.Characteristics)
-                all.Add(ValueContractFactory.For(doc, c));
-            foreach (var a in module.AxisPts)
-                all.Add(ValueContractFactory.For(doc, a));
+            AddKind(all, doc, module, BlockTypes.Measurement, ValueContractFactory.For);
+            AddKind(all, doc, module, BlockTypes.Characteristic, ValueContractFactory.For);
+            AddKind(all, doc, module, BlockTypes.AxisPts, ValueContractFactory.For);
         }
         return all;
+    }
+
+    private static void AddKind<T>(
+        List<ValueContract> all, A2lDocument doc, A2lModule module,
+        BlockKind<T> kind, Func<A2lDocument, T, ValueContract> build)
+    {
+        foreach (var item in kind.ItemsOf(module))
+            all.Add(build(doc, item));
     }
 
 

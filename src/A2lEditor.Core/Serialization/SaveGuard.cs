@@ -24,6 +24,12 @@ public static class SaveGuard
 {
     private const int MaxDiffLines = 50;
 
+    // P1-1：kind 标签从 BlockTypes 注册表取——"漏一类"事故（AXIS_PTS 曾整类
+    // 不在指纹里）的收口点；三个比较器的参与行也一样。
+    private static readonly string KMeas = BlockTypes.Measurement.Keyword;
+    private static readonly string KChar = BlockTypes.Characteristic.Keyword;
+    private static readonly string KAxis = BlockTypes.AxisPts.Keyword;
+
     public static bool Verify(A2lDocument doc, out IReadOnlyList<string> diffLines)
         => Verify(doc, new A2lDocumentWriter(), out diffLines);
 
@@ -78,8 +84,8 @@ public static class SaveGuard
             $"{d.ProjectName}|{d.ProjectComment}|{d.HeaderComment}",
         "PROJECT MOD_COMMON present = " + (d.ModCommon is not null),
         "PROJECT unknown-block count = " + d.UnknownBlockList.Count,
-        "MEASUREMENT count = " + d.Modules.Sum(m => m.Measurements.Count),
-        "CHARACTERISTIC count = " + d.Modules.Sum(m => m.Characteristics.Count),
+        KMeas + " count = " + d.Modules.Sum(m => m.Measurements.Count),
+        KChar + " count = " + d.Modules.Sum(m => m.Characteristics.Count),
         "MOD_COMMON ByteOrder/DataSize = " +
             $"mc={d.ModCommon?.ByteOrder}|{d.ModCommon?.DataSize}",
         "counts (COMPU_METHOD/RECORD_LAYOUT/MEMORY_SEGMENT) = " +
@@ -90,12 +96,13 @@ public static class SaveGuard
             string.Join(";", d.Modules.SelectMany(m => m.CompuMethods)
                 .Select(c => $"{c.Name}:{c.ConversionType}:{c.Format}:{c.Conversion}")
                 .OrderBy(x => x, StringComparer.Ordinal)),
-        "MEASUREMENT Name/DataType/ECU_ADDRESS/limits/FORMAT/EXTENDED_LIMITS = " +
+        KMeas + " Name/DataType(含未建模原文)/ECU_ADDRESS/limits/FORMAT/EXTENDED_LIMITS = " +
             string.Join(";", d.Modules.SelectMany(m => m.Measurements)
-                .Select(x => $"{x.Name}:{x.DataType}:{MeasAddrText(x.EcuAddressText, x.EcuAddress)}" +
+                .Select(x => $"{x.Name}:{x.RawDataType ?? x.DataType.ToString()}:" +
+                             $"{MeasAddrText(x.EcuAddressText, x.EcuAddress)}" +
                              $":{x.LowerLimit}:{x.UpperLimit}:{x.Format}:{Fmt(x.ExtLowerLimit)}:{Fmt(x.ExtUpperLimit)}")
                 .OrderBy(x => x, StringComparer.Ordinal)),
-        "CHARACTERISTIC Type/RecordLayout/ECU_ADDRESS/limits/MaxDiff/Conversion/FORMAT/" +
+        KChar + " Type/RecordLayout/ECU_ADDRESS/limits/MaxDiff/Conversion/FORMAT/" +
             "EXTENDED_LIMITS/CAL_ACCESS/MATRIX_DIM/AXIS_DESCR = " +
             string.Join(";", d.Modules.SelectMany(m => m.Characteristics)
                 .Select(c => $"{c.Name}:{c.Type}:{c.RecordLayout}:{CharAddrText(c.EcuAddressText, c.EcuAddress)}:" +
@@ -103,6 +110,11 @@ public static class SaveGuard
                              $"{Fmt(c.ExtLowerLimit)}:{Fmt(c.ExtUpperLimit)}:{c.CalAccessKind}:" +
                              $"{string.Join(",", c.CalAccessFlags)}:{MatrixDimText(c.MatrixDim)}:" +
                              AxisDescrText(c.AxisDescrs))
+                .OrderBy(x => x, StringComparer.Ordinal)),
+        KAxis + " Name/RecordLayout/ECU_ADDRESS/CompuMethod/NoPts/limits/MaxDiff = " +
+            string.Join(";", d.Modules.SelectMany(m => m.AxisPts)
+                .Select(x => $"{x.Name}:{x.RecordLayout}:{CharAddrText(x.EcuAddressText, x.EcuAddress)}:" +
+                             $"{x.CompuMethod}:{x.NumberOfAxisPts}:{x.LowerLimit}:{x.UpperLimit}:{x.MaxDiff}")
                 .OrderBy(x => x, StringComparer.Ordinal)),
         "UNKNOWN_BLOCKS verbatim = " +
             string.Concat(d.UnknownBlockList.Concat(d.Modules.SelectMany(m => m.UnknownBlockList))
@@ -154,9 +166,9 @@ public static class SaveGuard
             var e = emitted.Modules[mi];
 
             // fix round 1 MINOR-2: diff 前缀带 module，跨模块同名对象可定位。
-            Zip(m.Measurements, e.Measurements, "MEASUREMENT", m.Name, diffs, CompareMeasurement);
-            Zip(m.Characteristics, e.Characteristics, "CHARACTERISTIC", m.Name, diffs, CompareCharacteristic);
-            Zip(m.AxisPts, e.AxisPts, "AXIS_PTS", m.Name, diffs, CompareAxisPts);
+            Zip(m.Measurements, e.Measurements, KMeas, m.Name, diffs, CompareMeasurement);
+            Zip(m.Characteristics, e.Characteristics, KChar, m.Name, diffs, CompareCharacteristic);
+            Zip(m.AxisPts, e.AxisPts, KAxis, m.Name, diffs, CompareAxisPts);
             Zip(m.RecordLayouts, e.RecordLayouts, "RECORD_LAYOUT", m.Name, diffs, CompareRecordLayout);
             Zip(m.Groups, e.Groups, "GROUP", m.Name, diffs, CompareGroup);
             Zip(m.MemorySegmentList, e.MemorySegmentList, "MEMORY_SEGMENT", m.Name, diffs, CompareMemorySegment);
@@ -194,46 +206,49 @@ public static class SaveGuard
     private static void CompareMeasurement(A2lMeasurement m, A2lMeasurement e, string module, List<string> diffs)
     {
         if (!HasSourceText(m.SourceText)) return;
-        if (m.Name != e.Name) Add("Name", "MEASUREMENT", m.Name, module, diffs);
-        if (m.LongIdentifier != e.LongIdentifier) Add("LongIdentifier", "MEASUREMENT", m.Name, module, diffs);
-        if (m.DataType != e.DataType) Add("DataType", "MEASUREMENT", m.Name, module, diffs);
-        if (m.CompuMethod != e.CompuMethod) Add("CompuMethod", "MEASUREMENT", m.Name, module, diffs);
-        if (m.Resolution != e.Resolution) Add("Resolution", "MEASUREMENT", m.Name, module, diffs);
-        if (m.Accuracy != e.Accuracy) Add("Accuracy", "MEASUREMENT", m.Name, module, diffs);
-        if (m.LowerLimit != e.LowerLimit) Add("LOWER_LIMIT", "MEASUREMENT", m.Name, module, diffs);
-        if (m.UpperLimit != e.UpperLimit) Add("UPPER_LIMIT", "MEASUREMENT", m.Name, module, diffs);
-        if (m.EcuAddress != e.EcuAddress) Add("EcuAddress", "MEASUREMENT", m.Name, module, diffs);
-        if (m.EcuAddressText != e.EcuAddressText) Add("EcuAddressText", "MEASUREMENT", m.Name, module, diffs);
-        if (m.BodyTail != e.BodyTail) Add("BodyTail", "MEASUREMENT", m.Name, module, diffs);
-        if (m.Format != e.Format) Add("Format", "MEASUREMENT", m.Name, module, diffs);
-        if (m.ExtLowerLimit != e.ExtLowerLimit) Add("ExtLowerLimit", "MEASUREMENT", m.Name, module, diffs);
-        if (m.ExtUpperLimit != e.ExtUpperLimit) Add("ExtUpperLimit", "MEASUREMENT", m.Name, module, diffs);
-        if (m.IsReadOnly != e.IsReadOnly) Add("IsReadOnly", "MEASUREMENT", m.Name, module, diffs);
+        if (m.Name != e.Name) Add("Name", KMeas, m.Name, module, diffs);
+        if (m.LongIdentifier != e.LongIdentifier) Add("LongIdentifier", KMeas, m.Name, module, diffs);
+        if (m.DataType != e.DataType) Add("DataType", KMeas, m.Name, module, diffs);
+        // 未建模类型名的原文槽（2026-09-27 评审三轮 ③）：被编辑块语义 emit 必须
+        // 把 A_UINT 这类 token 原样写回，丢了就是改了用户的类型定义。
+        if (m.RawDataType != e.RawDataType) Add("RawDataType", KMeas, m.Name, module, diffs);
+        if (m.CompuMethod != e.CompuMethod) Add("CompuMethod", KMeas, m.Name, module, diffs);
+        if (m.Resolution != e.Resolution) Add("Resolution", KMeas, m.Name, module, diffs);
+        if (m.Accuracy != e.Accuracy) Add("Accuracy", KMeas, m.Name, module, diffs);
+        if (m.LowerLimit != e.LowerLimit) Add("LOWER_LIMIT", KMeas, m.Name, module, diffs);
+        if (m.UpperLimit != e.UpperLimit) Add("UPPER_LIMIT", KMeas, m.Name, module, diffs);
+        if (m.EcuAddress != e.EcuAddress) Add("EcuAddress", KMeas, m.Name, module, diffs);
+        if (m.EcuAddressText != e.EcuAddressText) Add("EcuAddressText", KMeas, m.Name, module, diffs);
+        if (m.BodyTail != e.BodyTail) Add("BodyTail", KMeas, m.Name, module, diffs);
+        if (m.Format != e.Format) Add("Format", KMeas, m.Name, module, diffs);
+        if (m.ExtLowerLimit != e.ExtLowerLimit) Add("ExtLowerLimit", KMeas, m.Name, module, diffs);
+        if (m.ExtUpperLimit != e.ExtUpperLimit) Add("ExtUpperLimit", KMeas, m.Name, module, diffs);
+        if (m.IsReadOnly != e.IsReadOnly) Add("IsReadOnly", KMeas, m.Name, module, diffs);
     }
 
     private static void CompareCharacteristic(A2lCharacteristic m, A2lCharacteristic e, string module, List<string> diffs)
     {
         if (!HasSourceText(m.SourceText)) return;
-        if (m.Name != e.Name) Add("Name", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.LongIdentifier != e.LongIdentifier) Add("LongIdentifier", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.Type != e.Type) Add("Type", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.RecordLayout != e.RecordLayout) Add("RecordLayout", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.EcuAddress != e.EcuAddress) Add("EcuAddress", "CHARACTERISTIC", m.Name, module, diffs);
+        if (m.Name != e.Name) Add("Name", KChar, m.Name, module, diffs);
+        if (m.LongIdentifier != e.LongIdentifier) Add("LongIdentifier", KChar, m.Name, module, diffs);
+        if (m.Type != e.Type) Add("Type", KChar, m.Name, module, diffs);
+        if (m.RecordLayout != e.RecordLayout) Add("RecordLayout", KChar, m.Name, module, diffs);
+        if (m.EcuAddress != e.EcuAddress) Add("EcuAddress", KChar, m.Name, module, diffs);
         // fix round 1 MINOR-1: 与 sibling 比较器对齐，EcuAddressText 也在比对面里。
-        if (m.EcuAddressText != e.EcuAddressText) Add("EcuAddressText", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.LowerLimit != e.LowerLimit) Add("LOWER_LIMIT", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.UpperLimit != e.UpperLimit) Add("UPPER_LIMIT", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.MaxDiff != e.MaxDiff) Add("MaxDiff", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.Conversion != e.Conversion) Add("Conversion", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.Format != e.Format) Add("Format", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.ExtLowerLimit != e.ExtLowerLimit) Add("ExtLowerLimit", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.ExtUpperLimit != e.ExtUpperLimit) Add("ExtUpperLimit", "CHARACTERISTIC", m.Name, module, diffs);
-        if (m.CalAccessKind != e.CalAccessKind) Add("CalAccessKind", "CHARACTERISTIC", m.Name, module, diffs);
-        if (!m.CalAccessFlags.SequenceEqual(e.CalAccessFlags)) Add("CalAccessFlags", "CHARACTERISTIC", m.Name, module, diffs);
-        if (!m.MatrixDim.SequenceEqual(e.MatrixDim)) Add("MATRIX_DIM", "CHARACTERISTIC", m.Name, module, diffs);
-        if (!m.BodyTail.SequenceEqual(e.BodyTail)) Add("BodyTail", "CHARACTERISTIC", m.Name, module, diffs);
+        if (m.EcuAddressText != e.EcuAddressText) Add("EcuAddressText", KChar, m.Name, module, diffs);
+        if (m.LowerLimit != e.LowerLimit) Add("LOWER_LIMIT", KChar, m.Name, module, diffs);
+        if (m.UpperLimit != e.UpperLimit) Add("UPPER_LIMIT", KChar, m.Name, module, diffs);
+        if (m.MaxDiff != e.MaxDiff) Add("MaxDiff", KChar, m.Name, module, diffs);
+        if (m.Conversion != e.Conversion) Add("Conversion", KChar, m.Name, module, diffs);
+        if (m.Format != e.Format) Add("Format", KChar, m.Name, module, diffs);
+        if (m.ExtLowerLimit != e.ExtLowerLimit) Add("ExtLowerLimit", KChar, m.Name, module, diffs);
+        if (m.ExtUpperLimit != e.ExtUpperLimit) Add("ExtUpperLimit", KChar, m.Name, module, diffs);
+        if (m.CalAccessKind != e.CalAccessKind) Add("CalAccessKind", KChar, m.Name, module, diffs);
+        if (!m.CalAccessFlags.SequenceEqual(e.CalAccessFlags)) Add("CalAccessFlags", KChar, m.Name, module, diffs);
+        if (!m.MatrixDim.SequenceEqual(e.MatrixDim)) Add("MATRIX_DIM", KChar, m.Name, module, diffs);
+        if (!m.BodyTail.SequenceEqual(e.BodyTail)) Add("BodyTail", KChar, m.Name, module, diffs);
         if (m.AxisDescrs.Count != e.AxisDescrs.Count)
-            Add("AxisDescrs.Count", "CHARACTERISTIC", m.Name, module, diffs);
+            Add("AxisDescrs.Count", KChar, m.Name, module, diffs);
         else
             for (int i = 0; i < m.AxisDescrs.Count; i++)
                 CompareAxisDescr(m.AxisDescrs[i], e.AxisDescrs[i], module, diffs);
@@ -242,20 +257,23 @@ public static class SaveGuard
     private static void CompareAxisPts(A2lAxisPts m, A2lAxisPts e, string module, List<string> diffs)
     {
         if (!HasSourceText(m.SourceText)) return;
-        if (m.Name != e.Name) Add("Name", "AXIS_PTS", m.Name, module, diffs);
-        if (m.LongIdentifier != e.LongIdentifier) Add("LongIdentifier", "AXIS_PTS", m.Name, module, diffs);
-        if (m.RecordLayout != e.RecordLayout) Add("RecordLayout", "AXIS_PTS", m.Name, module, diffs);
-        if (m.EcuAddress != e.EcuAddress) Add("EcuAddress", "AXIS_PTS", m.Name, module, diffs);
-        if (m.InputQuantity != e.InputQuantity) Add("InputQuantity", "AXIS_PTS", m.Name, module, diffs);
-        if (m.CompuMethod != e.CompuMethod) Add("CompuMethod", "AXIS_PTS", m.Name, module, diffs);
-        if (m.NumberOfAxisPts != e.NumberOfAxisPts) Add("NumberOfAxisPts", "AXIS_PTS", m.Name, module, diffs);
-        if (m.LowerLimit != e.LowerLimit) Add("LOWER_LIMIT", "AXIS_PTS", m.Name, module, diffs);
-        if (m.UpperLimit != e.UpperLimit) Add("UPPER_LIMIT", "AXIS_PTS", m.Name, module, diffs);
-        if (m.EcuAddressText != e.EcuAddressText) Add("EcuAddressText", "AXIS_PTS", m.Name, module, diffs);
-        if (m.BodyTail != e.BodyTail) Add("BodyTail", "AXIS_PTS", m.Name, module, diffs);
-        if (m.Format != e.Format) Add("Format", "AXIS_PTS", m.Name, module, diffs);
-        if (m.ExtLowerLimit != e.ExtLowerLimit) Add("ExtLowerLimit", "AXIS_PTS", m.Name, module, diffs);
-        if (m.ExtUpperLimit != e.ExtUpperLimit) Add("ExtUpperLimit", "AXIS_PTS", m.Name, module, diffs);
+        if (m.Name != e.Name) Add("Name", KAxis, m.Name, module, diffs);
+        if (m.LongIdentifier != e.LongIdentifier) Add("LongIdentifier", KAxis, m.Name, module, diffs);
+        if (m.RecordLayout != e.RecordLayout) Add("RecordLayout", KAxis, m.Name, module, diffs);
+        if (m.EcuAddress != e.EcuAddress) Add("EcuAddress", KAxis, m.Name, module, diffs);
+        if (m.InputQuantity != e.InputQuantity) Add("InputQuantity", KAxis, m.Name, module, diffs);
+        if (m.CompuMethod != e.CompuMethod) Add("CompuMethod", KAxis, m.Name, module, diffs);
+        if (m.NumberOfAxisPts != e.NumberOfAxisPts) Add("NumberOfAxisPts", KAxis, m.Name, module, diffs);
+        if (m.LowerLimit != e.LowerLimit) Add("LOWER_LIMIT", KAxis, m.Name, module, diffs);
+        if (m.UpperLimit != e.UpperLimit) Add("UPPER_LIMIT", KAxis, m.Name, module, diffs);
+        if (m.EcuAddressText != e.EcuAddressText) Add("EcuAddressText", KAxis, m.Name, module, diffs);
+        // 2026-09-27 评审 P1-5：MaxDiff 已建模（§7-1），入比对面——编辑入口落地后
+        // 语义 emit 必须带全这个位置项。
+        if (m.MaxDiff != e.MaxDiff) Add("MaxDiff", KAxis, m.Name, module, diffs);
+        if (m.BodyTail != e.BodyTail) Add("BodyTail", KAxis, m.Name, module, diffs);
+        if (m.Format != e.Format) Add("Format", KAxis, m.Name, module, diffs);
+        if (m.ExtLowerLimit != e.ExtLowerLimit) Add("ExtLowerLimit", KAxis, m.Name, module, diffs);
+        if (m.ExtUpperLimit != e.ExtUpperLimit) Add("ExtUpperLimit", KAxis, m.Name, module, diffs);
     }
 
     private static void CompareRecordLayout(A2lRecordLayout m, A2lRecordLayout e, string module, List<string> diffs)

@@ -15,10 +15,16 @@ public sealed class A2lDiffService : IA2lDiffService
 {
     private const int MaxFieldValueLength = 120;
 
-    /// <summary>排除比较的属性名。</summary>
+    /// <summary>
+    /// 排除比较的属性名（簿记/编译器生成，不代表语义变更）。
+    /// 注意 SourceText 不在这里：块内注释/书写差异只体现在原文上，回显路径又按原文
+    /// 落盘——把它当簿记排除，等于宣布"块内注释的改动不算变更"。
+    /// </summary>
     private static readonly HashSet<string> ExcludeProperties = new(StringComparer.Ordinal)
     {
         "SourceLines",
+        // 同一地址的两种写法（0x1000 / 4096）不是变更；写回保真由 SaveGuard 负责。
+        "EcuAddressText",
         "EqualityContract",
     };
 
@@ -112,9 +118,9 @@ public sealed class A2lDiffService : IA2lDiffService
     private static List<ModuleDiff> AllModulesAdded(A2lDocument doc) =>
         doc.Modules.Select(m => new ModuleDiff(
             m.Name, DiffKind.Added,
-            AllBlocksAdded(m.Measurements, "MEASUREMENT", x => x.Name),
-            AllBlocksAdded(m.Characteristics, "CHARACTERISTIC", x => x.Name),
-            AllBlocksAdded(m.AxisPts, "AXIS_PTS", x => x.Name),
+            AllBlocksAdded(BlockTypes.Measurement, m),
+            AllBlocksAdded(BlockTypes.Characteristic, m),
+            AllBlocksAdded(BlockTypes.AxisPts, m),
             AllBlocksAdded(m.AxisPtsX, "AXIS_PTS_X", x => x.Name),
             AllBlocksAdded(m.CompuMethods, "COMPU_METHOD", x => x.Name),
             AllBlocksAdded(m.RecordLayouts, "RECORD_LAYOUT", x => x.Name),
@@ -122,15 +128,18 @@ public sealed class A2lDiffService : IA2lDiffService
             AllBlocksAdded(m.AxisDescr, "AXIS_DESCR", ad => ad.Attribute),
             AllBlocksAdded(m.UserRights, "USER_RIGHTS", x => x.UserId),
             AllBlocksAdded(m.VersionInfo, "VERSION", v => $"{v.Vendor}:{v.VersionNo}"),
-            m.ModPar is null ? null : new FieldChange("ModPar", null, Truncate(m.ModPar)))
+            m.ModPar is null ? null : new FieldChange("ModPar", null, Truncate(m.ModPar)),
+            AllBlocksAdded(m.MemorySegmentList, "MEMORY_SEGMENT", s => s.Name),
+            AllBlocksAdded(m.UnknownBlockList, "UNKNOWN_BLOCK", u => u.BlockType),
+            IfDataDiff(m, DiffKind.Added))
         ).ToList();
 
     private static List<ModuleDiff> AllModulesRemoved(A2lDocument doc) =>
         doc.Modules.Select(m => new ModuleDiff(
             m.Name, DiffKind.Removed,
-            AllBlocksRemoved(m.Measurements, "MEASUREMENT", x => x.Name),
-            AllBlocksRemoved(m.Characteristics, "CHARACTERISTIC", x => x.Name),
-            AllBlocksRemoved(m.AxisPts, "AXIS_PTS", x => x.Name),
+            AllBlocksRemoved(BlockTypes.Measurement, m),
+            AllBlocksRemoved(BlockTypes.Characteristic, m),
+            AllBlocksRemoved(BlockTypes.AxisPts, m),
             AllBlocksRemoved(m.AxisPtsX, "AXIS_PTS_X", x => x.Name),
             AllBlocksRemoved(m.CompuMethods, "COMPU_METHOD", x => x.Name),
             AllBlocksRemoved(m.RecordLayouts, "RECORD_LAYOUT", x => x.Name),
@@ -138,8 +147,17 @@ public sealed class A2lDiffService : IA2lDiffService
             AllBlocksRemoved(m.AxisDescr, "AXIS_DESCR", ad => ad.Attribute),
             AllBlocksRemoved(m.UserRights, "USER_RIGHTS", x => x.UserId),
             AllBlocksRemoved(m.VersionInfo, "VERSION", v => $"{v.Vendor}:{v.VersionNo}"),
-            m.ModPar is null ? null : new FieldChange("ModPar", Truncate(m.ModPar), null))
-        ).ToList();
+            m.ModPar is null ? null : new FieldChange("ModPar", Truncate(m.ModPar), null),
+            AllBlocksRemoved(m.MemorySegmentList, "MEMORY_SEGMENT", s => s.Name),
+            AllBlocksRemoved(m.UnknownBlockList, "UNKNOWN_BLOCK", u => u.BlockType),
+            IfDataDiff(m, DiffKind.Removed)))
+        .ToList();
+
+    /// <summary>整模块增删时模块级 IF_DATA（XCP）跟随增删；两侧皆无则不出条目。</summary>
+    private static IReadOnlyList<BlockDiff> IfDataDiff(A2lModule m, DiffKind kind) =>
+        m.IfDataXcp is null
+            ? Array.Empty<BlockDiff>()
+            : new BlockDiff[] { new("IF_DATA", "XCP", kind, Array.Empty<FieldChange>()) };
 
     private static List<BlockDiff> AllBlocksAdded<T>(
         IReadOnlyList<T> items, string blockType, Func<T, string> keySelector) =>
@@ -149,13 +167,13 @@ public sealed class A2lDiffService : IA2lDiffService
         IReadOnlyList<T> items, string blockType, Func<T, string> keySelector) =>
         items.Select(x => new BlockDiff(blockType, keySelector(x), DiffKind.Removed, Array.Empty<FieldChange>())).ToList();
 
-    private static List<BlockDiff> AllBlocksAddedByIndex<T>(
-        IReadOnlyList<T> items, string blockType) =>
-        items.Select((x, i) => new BlockDiff(blockType, $"#{i}", DiffKind.Added, Array.Empty<FieldChange>())).ToList();
+    // P1-1：可寻址对象块（MEASUREMENT/CHARACTERISTIC/AXIS_PTS）的三处调用
+    // 直接吃 BlockKind——kind 名、名称选择器、集合选择器由注册表一处供给。
+    private static List<BlockDiff> AllBlocksAdded<T>(BlockKind<T> kind, A2lModule module) =>
+        AllBlocksAdded(kind.ItemsOf(module), kind.Keyword, kind.NameOf);
 
-    private static List<BlockDiff> AllBlocksRemovedByIndex<T>(
-        IReadOnlyList<T> items, string blockType) =>
-        items.Select((x, i) => new BlockDiff(blockType, $"#{i}", DiffKind.Removed, Array.Empty<FieldChange>())).ToList();
+    private static List<BlockDiff> AllBlocksRemoved<T>(BlockKind<T> kind, A2lModule module) =>
+        AllBlocksRemoved(kind.ItemsOf(module), kind.Keyword, kind.NameOf);
 
     // ====================================================================
     // 文档级字段对比（Version / ProjectName / ProjectComment / HeaderComment / ModCommon）
@@ -170,11 +188,20 @@ public sealed class A2lDiffService : IA2lDiffService
         AddIfChanged(changes, "ProjectComment", left.ProjectComment, right.ProjectComment);
         AddIfChanged(changes, "HeaderComment", left.HeaderComment, right.HeaderComment);
 
+        // P0-3（实验 3）：PROJECT 级未建模块（IF_DATA 变体等）的内容变化必须可见。
+        AddIfChangedFullText(changes, "UnknownBlocks (project-level)",
+            FormatUnknownBlocks(left.UnknownBlockList), FormatUnknownBlocks(right.UnknownBlockList));
+
         // ModCommon — 嵌套 record，逐字段对比
         CompareModCommon(changes, left.ModCommon, right.ModCommon);
 
         return changes;
     }
+
+    // 全文拼接（判定用）；显示截断由 AddIfChangedFullText 在生成条目时统一做。
+    private static string FormatUnknownBlocks(IReadOnlyList<A2lUnknownBlock> blocks) =>
+        blocks.Count == 0 ? "[]" :
+        "[" + string.Join("; ", blocks.Select(u => $"{u.BlockType}: {u.RawText}")) + "]";
 
     private static void CompareModCommon(
         List<FieldChange> changes, A2lModCommon? left, A2lModCommon? right)
@@ -210,17 +237,11 @@ public sealed class A2lDiffService : IA2lDiffService
 
     private static ModuleDiff CompareModuleBlocks(A2lModule left, A2lModule right)
     {
-        var meas = CompareBlockCollection(
-            left.Measurements, right.Measurements,
-            "MEASUREMENT", m => m.Name, CompareMeasurement);
+        var meas = CompareBlockCollection(BlockTypes.Measurement, left, right, CompareMeasurement);
 
-        var chars = CompareBlockCollection(
-            left.Characteristics, right.Characteristics,
-            "CHARACTERISTIC", c => c.Name, CompareCharacteristic);
+        var chars = CompareBlockCollection(BlockTypes.Characteristic, left, right, CompareCharacteristic);
 
-        var axisPts = CompareBlockCollection(
-            left.AxisPts, right.AxisPts,
-            "AXIS_PTS", a => a.Name, CompareAxisPts);
+        var axisPts = CompareBlockCollection(BlockTypes.AxisPts, left, right, CompareAxisPts);
 
         var axisPtsX = CompareBlockCollection(
             left.AxisPtsX, right.AxisPtsX,
@@ -250,6 +271,23 @@ public sealed class A2lDiffService : IA2lDiffService
             left.VersionInfo, right.VersionInfo,
             "VERSION", v => $"{v.Vendor}:{v.VersionNo}", CompareVersionInfo);
 
+        // P0-3（实验 3）：MOD_PAR 内 MEMORY_SEGMENT / 模块级未知块 / 模块级 IF_DATA
+        // 三路入比——此前这三类变更全部报"零差异"。
+        var segments = CompareBlockCollection(
+            left.MemorySegmentList, right.MemorySegmentList,
+            "MEMORY_SEGMENT", s => s.Name, CompareMemorySegment);
+
+        var unknownBlocks = CompareBlockCollection(
+            left.UnknownBlockList, right.UnknownBlockList,
+            "UNKNOWN_BLOCK", u => u.BlockType, CompareUnknownBlock);
+
+        var ifData = CompareModuleIfData(left, right);
+
+        // P0-3（§10.3-6）：模块注释入比。
+        FieldChange? commentChange = null;
+        if (!string.Equals(left.Comment ?? "", right.Comment ?? "", StringComparison.Ordinal))
+            commentChange = new FieldChange("Comment", Fmt(left.Comment), Fmt(right.Comment));
+
         // ModPar 字符串对比
         FieldChange? modParChange = null;
         if (!string.Equals(left.ModPar ?? "", right.ModPar ?? "", StringComparison.Ordinal))
@@ -268,14 +306,19 @@ public sealed class A2lDiffService : IA2lDiffService
                          && axisDescr.All(b => b.Kind == DiffKind.Unchanged)
                          && rights.All(b => b.Kind == DiffKind.Unchanged)
                          && versions.All(b => b.Kind == DiffKind.Unchanged)
-                         && modParChange is null;
+                         && segments.All(b => b.Kind == DiffKind.Unchanged)
+                         && unknownBlocks.All(b => b.Kind == DiffKind.Unchanged)
+                         && ifData.All(b => b.Kind == DiffKind.Unchanged)
+                         && modParChange is null
+                         && commentChange is null;
 
         var kind = allUnchanged ? DiffKind.Unchanged : DiffKind.Modified;
 
         return new ModuleDiff(
             left.Name, kind,
             meas, chars, axisPts, axisPtsX, compu, layouts, groups,
-            axisDescr, rights, versions, modParChange);
+            axisDescr, rights, versions, modParChange,
+            segments, unknownBlocks, ifData, commentChange);
     }
 
     // ====================================================================
@@ -300,6 +343,13 @@ public sealed class A2lDiffService : IA2lDiffService
     /// <summary>第 i 次（i≥1）出现的展示名："{key}#{i}"。</summary>
     private static string DisplayKey(string key, int occurrence) =>
         occurrence == 0 ? key : $"{key}#{occurrence}";
+
+    // P1-1：可寻址对象块直接吃 BlockKind——kind 名、名称选择器、集合选择器由注册表供给。
+    private static List<BlockDiff> CompareBlockCollection<T>(
+        BlockKind<T> kind, A2lModule left, A2lModule right,
+        Func<T, T, List<FieldChange>> fieldComparer) =>
+        CompareBlockCollection(kind.ItemsOf(left), kind.ItemsOf(right),
+            kind.Keyword, kind.NameOf, fieldComparer);
 
     private static List<BlockDiff> CompareBlockCollection<T>(
         IReadOnlyList<T> left, IReadOnlyList<T> right,
@@ -346,7 +396,12 @@ public sealed class A2lDiffService : IA2lDiffService
                     else
                     {
                         var changes = fieldComparer(leftItem, rightItem);
-                        // Field comparer 排除 SourceLines；如果 SourceLines 是唯一差异，降级 Unchanged
+                        // 兜底（2026-09-27 评审三轮 ②）：字段比对器漏一个属性，过去
+                        // 会把真实变更一路降级成"零差异"（同一轮补了 CHARACTERISTIC
+                        // 却漏了 MEASUREMENT/AXIS_PTS 就是这么露的）。现在把"簿记字段
+                        // 以外确实不同、而比对器没列出的属性"逐条补进条目——漏字段最多
+                        // 是名字不够好听，不再等于变更消失。
+                        AppendUnlistedDifferences(changes, leftItem!, rightItem!);
                         var kind = changes.Count > 0 ? DiffKind.Modified : DiffKind.Unchanged;
                         results.Add(new BlockDiff(blockType, displayName, kind, changes));
                     }
@@ -356,40 +411,87 @@ public sealed class A2lDiffService : IA2lDiffService
         return results;
     }
 
-    /// <summary>按索引位置对比（适用无唯一 Name 的块类型，如 AXIS_DESCR）。</summary>
-    private static List<BlockDiff> CompareBlockCollectionByIndex<T>(
-        IReadOnlyList<T> left, IReadOnlyList<T> right,
-        string blockType, Func<T, T, List<FieldChange>> fieldComparer)
-    {
-        var maxCount = Math.Max(left.Count, right.Count);
-        var results = new List<BlockDiff>(maxCount);
+    // ====================================================================
+    // 漏字段兜底（2026-09-27 评审三轮 ②）
+    // ====================================================================
 
-        for (int i = 0; i < maxCount; i++)
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, PropertyInfo[]>
+        SignificantPropsCache = new();
+
+    /// <summary>
+    /// 比对器已经用别的显示名/格式覆盖的属性（都是"同一份内容的另一种写法"），兜底
+    /// 不再重复列一行。加条目的同时要说清在哪覆盖的——删掉那处显式比较时，这里必须
+    /// 一起删，否则又把盲区请回来。
+    /// </summary>
+    private static readonly HashSet<string> CoveredByOtherName = new(StringComparer.Ordinal)
+    {
+        nameof(A2lGroup.AllRefMeasurements),      // CompareGroup → "RefMeasurements"
+        nameof(A2lGroup.AllRefCharacteristics),   // CompareGroup → "RefCharacteristics"
+        nameof(A2lRecordLayout.Entries),          // CompareRecordLayout → "Entries"（Pos/DT/IM 全列）
+    };
+
+    private static PropertyInfo[] SignificantPropsOf(Type type) =>
+        SignificantPropsCache.GetOrAdd(type, t => t
+            .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+            .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 &&
+                        !ExcludeProperties.Contains(p.Name) &&
+                        !CoveredByOtherName.Contains(p.Name))
+            .ToArray());
+
+    /// <summary>
+    /// 字段比对器漏掉的真实差异补进条目：属性不同、且 changes 里没有任何一条报告的
+    /// 新旧值对得上它，就按属性名补一条。值对得上即视为"已覆盖"——比对器给字段起的
+    /// 显示名（LOWER_LIMIT / EXTENDED_LIMITS lower）与属性名不同形，按名字猜会重复列。
+    /// 反射只在 record 已经判出不等时跑（变更块量级），不在全量对象上跑。
+    /// </summary>
+    private static void AppendUnlistedDifferences(
+        List<FieldChange> changes, object left, object right)
+    {
+        foreach (var prop in SignificantPropsOf(left.GetType()))
         {
-            var key = $"#{i}";
-            if (i >= left.Count)
-            {
-                results.Add(new BlockDiff(blockType, key, DiffKind.Added, Array.Empty<FieldChange>()));
-            }
-            else if (i >= right.Count)
-            {
-                results.Add(new BlockDiff(blockType, key, DiffKind.Removed, Array.Empty<FieldChange>()));
-            }
-            else
-            {
-                if (EqualityComparer<T>.Default.Equals(left[i], right[i]))
-                {
-                    results.Add(new BlockDiff(blockType, key, DiffKind.Unchanged, Array.Empty<FieldChange>()));
-                }
-                else
-                {
-                    var changes = fieldComparer(left[i], right[i]);
-                    var kind = changes.Count > 0 ? DiffKind.Modified : DiffKind.Unchanged;
-                    results.Add(new BlockDiff(blockType, key, kind, changes));
-                }
-            }
+            var oldValue = FormatFieldValue(prop.GetValue(left));
+            var newValue = FormatFieldValue(prop.GetValue(right));
+            if (string.Equals(oldValue, newValue, StringComparison.Ordinal)) continue;
+            if (changes.Any(fc => string.Equals(fc.OldValue ?? "", oldValue, StringComparison.Ordinal) &&
+                                  string.Equals(fc.NewValue ?? "", newValue, StringComparison.Ordinal)))
+                continue;
+            changes.Add(new FieldChange(prop.Name, Truncate(oldValue), Truncate(newValue)));
         }
-        return results;
+    }
+
+    private static string FormatFieldValue(object? value) => value switch
+    {
+        null => "",
+        string s => s,
+        // 集合必须逐元素展开：MatrixDim 这类 int[] 直接 ToString() 得到
+        // "System.Int32[]"，两个不同数组会被当成"值相同"，兜底就瞎了。
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        System.Collections.IEnumerable list => string.Join(",", Flatten(list)),
+        _ => value.ToString() ?? "",
+    };
+
+    private static IEnumerable<string> Flatten(System.Collections.IEnumerable list)
+    {
+        foreach (var item in list)
+            yield return item switch
+            {
+                null => "",
+                string s => s,
+                IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+                _ => item.ToString() ?? "",
+            };
+    }
+
+    /// <summary>
+    /// "判据用全文、显示用截断"（2026-09-27 评审三轮 ②）：拿 Truncate 之后的串当
+    /// 相等判据，等于宣布 120 字符以后的变更不存在——大未知块/内嵌 IF_DATA 正是
+    /// 最长的那类内容。判定必须走全文，截断只留给报告排版。
+    /// </summary>
+    private static void AddIfChangedFullText(
+        List<FieldChange> changes, string fieldName, string left, string right)
+    {
+        if (string.Equals(left, right, StringComparison.Ordinal)) return;
+        changes.Add(new FieldChange(fieldName, Truncate(left), Truncate(right)));
     }
 
     // ====================================================================
@@ -401,13 +503,23 @@ public sealed class A2lDiffService : IA2lDiffService
         var c = new List<FieldChange>(8);
         AddIfChanged(c, "Name", left.Name, right.Name);
         AddIfChanged(c, "LongIdentifier", left.LongIdentifier, right.LongIdentifier);
-        AddIfChanged(c, "DataType", left.DataType.ToString(), right.DataType.ToString());
+        AddIfChanged(c, "DataType",
+            left.RawDataType ?? left.DataType.ToString(),
+            right.RawDataType ?? right.DataType.ToString());
         AddIfChanged(c, "CompuMethod", left.CompuMethod, right.CompuMethod);
         AddIfChanged(c, "Resolution", left.Resolution, right.Resolution);
         AddIfChanged(c, "Accuracy", left.Accuracy, right.Accuracy);
         AddIfChanged(c, "LowerLimit", left.LowerLimit, right.LowerLimit);
         AddIfChanged(c, "UpperLimit", left.UpperLimit, right.UpperLimit);
         AddIfChangedHex(c, "EcuAddress", left.EcuAddress, right.EcuAddress);
+        // 2026-09-27 评审三轮 ②：MEASUREMENT 的入模属性补齐——此前只差 FORMAT 的
+        // 两个文件报"零差异"（exit 0），而这正是 CHARACTERISTIC 那轮已经修过的同一类。
+        AddIfChanged(c, "Format", left.Format ?? "", right.Format ?? "");
+        AddIfChanged(c, "EXTENDED_LIMITS lower", FmtD(left.ExtLowerLimit), FmtD(right.ExtLowerLimit));
+        AddIfChanged(c, "EXTENDED_LIMITS upper", FmtD(left.ExtUpperLimit), FmtD(right.ExtUpperLimit));
+        AddIfChanged(c, "READONLY", left.IsReadOnly == true ? "Y" : "",
+            right.IsReadOnly == true ? "Y" : "");
+        AddIfChanged(c, "BodyTail", left.BodyTail ?? "", right.BodyTail ?? "");
         return c;
     }
 
@@ -423,8 +535,38 @@ public sealed class A2lDiffService : IA2lDiffService
         AddIfChanged(c, "UpperLimit", left.UpperLimit, right.UpperLimit);
         AddIfChanged(c, "MaxDiff", left.MaxDiff ?? "", right.MaxDiff ?? "");
         AddIfChanged(c, "Conversion", left.Conversion ?? "", right.Conversion ?? "");
+        // P0-3（实验 4）：父块标量之外的入模字段全入比——此前内嵌轴换算改名
+        // （CM_AXIS_OLD → CM_AXIS_NEW）报"零差异"。
+        AddIfChanged(c, "Format", left.Format ?? "", right.Format ?? "");
+        AddIfChanged(c, "EXTENDED_LIMITS lower", FmtD(left.ExtLowerLimit), FmtD(right.ExtLowerLimit));
+        AddIfChanged(c, "EXTENDED_LIMITS upper", FmtD(left.ExtUpperLimit), FmtD(right.ExtUpperLimit));
+        AddIfChanged(c, "CAL_ACCESS kind", left.CalAccessKind ?? "", right.CalAccessKind ?? "");
+        AddIfChanged(c, "CAL_ACCESS flags",
+            string.Join(",", left.CalAccessFlags), string.Join(",", right.CalAccessFlags));
+        AddIfChanged(c, "MATRIX_DIM",
+            left.MatrixDim is { Length: > 0 } ? string.Join(" ", left.MatrixDim) : "",
+            right.MatrixDim is { Length: > 0 } ? string.Join(" ", right.MatrixDim) : "");
+        var axisCount = Math.Max(left.AxisDescrs.Count, right.AxisDescrs.Count);
+        for (int i = 0; i < axisCount; i++)
+        {
+            var l = i < left.AxisDescrs.Count ? FormatAxisDescr(left.AxisDescrs[i]) : "<missing>";
+            var r = i < right.AxisDescrs.Count ? FormatAxisDescr(right.AxisDescrs[i]) : "<missing>";
+            AddIfChangedFullText(c, $"AxisDescr[{i}]", l, r);
+        }
+        AddIfChanged(c, "BodyTail",
+            string.Join(" ", left.BodyTail), string.Join(" ", right.BodyTail));
         return c;
     }
+
+    private static string FormatAxisDescr(A2lAxisDescr a) =>
+        $"{a.Attribute} {a.InputQuantity} {a.Conversion} {a.MaxNumberOfAxisPoints} " +
+        $"[{a.LowerLimit}..{a.UpperLimit}] {a.Deposit} {a.AxisPtsRef} {a.Format} " +
+        // 尾巴也入摘要（评审三轮 ②）：EXTENDED_LIMITS 这类未建强类型的属性就住在
+        // 这里，不列出来时"改了轴限值"照样零差异。截断由条目生成侧统一做。
+        $@"{string.Join(" ", a.BodyTail)}";
+
+    private static string FmtD(double? value) =>
+        value?.ToString("R", CultureInfo.InvariantCulture) ?? "";
 
     private static List<FieldChange> CompareAxisPts(A2lAxisPts left, A2lAxisPts right)
     {
@@ -438,6 +580,13 @@ public sealed class A2lDiffService : IA2lDiffService
         AddIfChangedInt(c, "NumberOfAxisPts", left.NumberOfAxisPts, right.NumberOfAxisPts);
         AddIfChanged(c, "LowerLimit", left.LowerLimit, right.LowerLimit);
         AddIfChanged(c, "UpperLimit", left.UpperLimit, right.UpperLimit);
+        // 2026-09-27 评审三轮 ②：MaxDiff 这轮刚建模（P1-5），diff 侧没跟上就等于
+        // "改了 MAX_DIFF 仍然零差异"；FORMAT/EXTENDED_LIMITS/尾巴同罪。
+        AddIfChanged(c, "MaxDiff", left.MaxDiff ?? "", right.MaxDiff ?? "");
+        AddIfChanged(c, "Format", left.Format ?? "", right.Format ?? "");
+        AddIfChanged(c, "EXTENDED_LIMITS lower", FmtD(left.ExtLowerLimit), FmtD(right.ExtLowerLimit));
+        AddIfChanged(c, "EXTENDED_LIMITS upper", FmtD(left.ExtUpperLimit), FmtD(right.ExtUpperLimit));
+        AddIfChanged(c, "BodyTail", left.BodyTail ?? "", right.BodyTail ?? "");
         return c;
     }
 
@@ -562,6 +711,72 @@ public sealed class A2lDiffService : IA2lDiffService
     }
 
     // ====================================================================
+    // P0-3：MEMORY_SEGMENT / 未知块 / 模块级 IF_DATA 的字段对比
+    // ====================================================================
+
+    private static List<FieldChange> CompareMemorySegment(A2lMemorySegment left, A2lMemorySegment right)
+    {
+        var c = new List<FieldChange>(8);
+        AddIfChanged(c, "Name", left.Name, right.Name);
+        AddIfChanged(c, "LongIdentifier", left.LongIdentifier, right.LongIdentifier);
+        AddIfChanged(c, "MemoryType", left.MemoryType, right.MemoryType);
+        AddIfChanged(c, "BankType", left.BankType, right.BankType);
+        AddIfChanged(c, "Distribution", left.Distribution, right.Distribution);
+        AddIfChangedHex(c, "Address", left.Address, right.Address);
+        AddIfChangedHex(c, "Size", left.Size, right.Size);
+        AddIfChanged(c, "TailFlags",
+            string.Join(" ", left.TailFlags), string.Join(" ", right.TailFlags));
+        // 内嵌 IF_DATA：XCP 结构化份比原文（整块文本即语义，无编辑入口）。
+        AddIfChangedFullText(c, "IfDataXcp",
+            left.IfDataXcp?.SourceText ?? "", right.IfDataXcp?.SourceText ?? "");
+        // 非 XCP 内嵌块兜底：逐块文本。
+        var lIf = left.IfDataBlocks ?? Array.Empty<A2lUnknownBlock>();
+        var rIf = right.IfDataBlocks ?? Array.Empty<A2lUnknownBlock>();
+        AddIfChangedFullText(c, "IfDataBlocks",
+            string.Join("\n", lIf.Select(b => b.RawText)),
+            string.Join("\n", rIf.Select(b => b.RawText)));
+        return c;
+    }
+
+    private static List<FieldChange> CompareUnknownBlock(A2lUnknownBlock left, A2lUnknownBlock right) =>
+        string.Equals(left.RawText, right.RawText, StringComparison.Ordinal)
+            ? new List<FieldChange>()
+            : new List<FieldChange>
+            {
+                new("RawText", Truncate(left.RawText), Truncate(right.RawText)),
+            };
+
+    /// <summary>模块级 IF_DATA（XCP 结构化份）。两侧都无 → 空列表（不制造 Unchanged 噪音）。</summary>
+    private static List<BlockDiff> CompareModuleIfData(A2lModule left, A2lModule right)
+    {
+        const string type = "IF_DATA";
+        const string name = "XCP";
+        var lText = left.IfDataXcp?.SourceText ?? "";
+        var rText = right.IfDataXcp?.SourceText ?? "";
+        if (lText.Length == 0 && rText.Length == 0) return new List<BlockDiff>();
+        if (lText.Length == 0)
+            return new List<BlockDiff>
+            {
+                new(type, name, DiffKind.Added, Array.Empty<FieldChange>()),
+            };
+        if (rText.Length == 0)
+            return new List<BlockDiff>
+            {
+                new(type, name, DiffKind.Removed, Array.Empty<FieldChange>()),
+            };
+        if (string.Equals(lText, rText, StringComparison.Ordinal))
+            return new List<BlockDiff>
+            {
+                new(type, name, DiffKind.Unchanged, Array.Empty<FieldChange>()),
+            };
+        return new List<BlockDiff>
+        {
+            new(type, name, DiffKind.Modified,
+                new FieldChange[] { new("IF_DATA text", Truncate(lText), Truncate(rText)) }),
+        };
+    }
+
+    // ====================================================================
     // 格式化
     // ====================================================================
 
@@ -585,9 +800,9 @@ public sealed class A2lDiffService : IA2lDiffService
     /// <summary>将模块做成 Added 状态（空 DiffReport 时用）。</summary>
     private static ModuleDiff BuildModuleAdded(A2lModule m) => new(
         m.Name, DiffKind.Added,
-        AllBlocksAdded(m.Measurements, "MEASUREMENT", x => x.Name),
-        AllBlocksAdded(m.Characteristics, "CHARACTERISTIC", x => x.Name),
-        AllBlocksAdded(m.AxisPts, "AXIS_PTS", x => x.Name),
+        AllBlocksAdded(BlockTypes.Measurement, m),
+        AllBlocksAdded(BlockTypes.Characteristic, m),
+        AllBlocksAdded(BlockTypes.AxisPts, m),
         AllBlocksAdded(m.AxisPtsX, "AXIS_PTS_X", x => x.Name),
         AllBlocksAdded(m.CompuMethods, "COMPU_METHOD", x => x.Name),
         AllBlocksAdded(m.RecordLayouts, "RECORD_LAYOUT", x => x.Name),
@@ -595,14 +810,17 @@ public sealed class A2lDiffService : IA2lDiffService
         AllBlocksAdded(m.AxisDescr, "AXIS_DESCR", ad => ad.Attribute),
         AllBlocksAdded(m.UserRights, "USER_RIGHTS", x => x.UserId),
         AllBlocksAdded(m.VersionInfo, "VERSION", v => $"{v.Vendor}:{v.VersionNo}"),
-        m.ModPar is null ? null : new FieldChange("ModPar", null, Truncate(m.ModPar)));
+        m.ModPar is null ? null : new FieldChange("ModPar", null, Truncate(m.ModPar)),
+        AllBlocksAdded(m.MemorySegmentList, "MEMORY_SEGMENT", s => s.Name),
+        AllBlocksAdded(m.UnknownBlockList, "UNKNOWN_BLOCK", u => u.BlockType),
+        IfDataDiff(m, DiffKind.Added));
 
     /// <summary>将模块做成 Removed 状态。</summary>
     private static ModuleDiff BuildModuleRemoved(A2lModule m) => new(
         m.Name, DiffKind.Removed,
-        AllBlocksRemoved(m.Measurements, "MEASUREMENT", x => x.Name),
-        AllBlocksRemoved(m.Characteristics, "CHARACTERISTIC", x => x.Name),
-        AllBlocksRemoved(m.AxisPts, "AXIS_PTS", x => x.Name),
+        AllBlocksRemoved(BlockTypes.Measurement, m),
+        AllBlocksRemoved(BlockTypes.Characteristic, m),
+        AllBlocksRemoved(BlockTypes.AxisPts, m),
         AllBlocksRemoved(m.AxisPtsX, "AXIS_PTS_X", x => x.Name),
         AllBlocksRemoved(m.CompuMethods, "COMPU_METHOD", x => x.Name),
         AllBlocksRemoved(m.RecordLayouts, "RECORD_LAYOUT", x => x.Name),
@@ -610,7 +828,10 @@ public sealed class A2lDiffService : IA2lDiffService
         AllBlocksRemoved(m.AxisDescr, "AXIS_DESCR", ad => ad.Attribute),
         AllBlocksRemoved(m.UserRights, "USER_RIGHTS", x => x.UserId),
         AllBlocksRemoved(m.VersionInfo, "VERSION", v => $"{v.Vendor}:{v.VersionNo}"),
-        m.ModPar is null ? null : new FieldChange("ModPar", Truncate(m.ModPar), null));
+        m.ModPar is null ? null : new FieldChange("ModPar", Truncate(m.ModPar), null),
+        AllBlocksRemoved(m.MemorySegmentList, "MEMORY_SEGMENT", s => s.Name),
+        AllBlocksRemoved(m.UnknownBlockList, "UNKNOWN_BLOCK", u => u.BlockType),
+        IfDataDiff(m, DiffKind.Removed));
 
     // ====================================================================
     // 字段级 Diff 辅助

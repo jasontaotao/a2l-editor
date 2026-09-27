@@ -32,7 +32,7 @@ public class DiffCommandTests
     [Fact]
     public async Task DiffCommand_ParseFailure_ExitsTwo()
     {
-        var garbage = Path.GetTempFileName() + ".a2l";
+        var garbage = TempPaths.NewPath(".a2l");
         const string garbageText = "/begin PROJECT P \"c\"\n/begin MODULE M \"m\"\n/begin MEASUREMENT X\n";
         await File.WriteAllTextAsync(garbage, garbageText);
         try
@@ -62,13 +62,35 @@ public class DiffCommandTests
         output.Should().Contain("V", "output should contain changed block name");
     }
 
-    private static async Task<int> InvokeDiff(string file1, string file2)
+    // 2026-09-27 评审 P1-4：--json 机器可读输出——报告从"一坨文本"变成可核对清单。
+    [Fact]
+    public async Task DiffCommand_JsonOption_EmitsJsonReport()
+    {
+        var stdout = new StringWriter();
+        var originalOut = Console.Out;
+        Console.SetOut(stdout);
+        try
+        {
+            var exitCode = await InvokeDiff(MinimalPath, ModifiedPath, "--json");
+            exitCode.Should().Be(1, "JSON 模式退出码口径不变：有差异=1");
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+        var output = stdout.ToString();
+        output.Should().Contain("ModuleDiffs", "JSON 报告应含模块级差异列表");
+        output.Should().Contain("Modified");
+    }
+
+    private static async Task<int> InvokeDiff(string file1, string file2, params string[] extraArgs)
     {
         var root = new RootCommand
         {
             A2lEditor.Cli.Commands.Diff.DiffRootCommand.Create()
         };
-        return await root.InvokeAsync(new[] { "diff", "compare", file1, file2 });
+        return await root.InvokeAsync(new[] { "diff", "compare", file1, file2 }
+            .Concat(extraArgs).ToArray());
     }
 
     private static readonly string MinimalPath =

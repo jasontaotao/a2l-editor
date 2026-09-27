@@ -90,8 +90,24 @@ public static class MapUpdateCommand
                     return Task.CompletedTask;
                 }
 
-                if (backup && string.Equals(output ?? a2lPath, a2lPath, StringComparison.OrdinalIgnoreCase))
+                // 2026-09-27 评审 P0-2：0 更新 = 有可上报发现（覆盖缺失）——不写盘。
+                // 一次"什么都没改"的操作不能把整个文件重写/转码（实验 1：0/6 匹配
+                // 仍整文件转码 684KB→700KB）。
+                if (result.UpdatedCount == 0)
+                {
+                    Console.Error.WriteLine(
+                        $"[SKIP] 0 fields updated ({result.SkippedCount} skipped) — file left untouched");
+                    ctx.ExitCode = ExitCodes.Findings;
+                    return Task.CompletedTask;
+                }
+
+                // P0（§10.3-7）：--backup 备份的是输入文件——显式给 flag 时不再因
+                // --output 指向他处而被静默忽略。
+                if (backup)
+                {
                     File.Copy(a2lPath, a2lPath + ".bak", overwrite: true);
+                    Console.Error.WriteLine($"[INFO] Backup written to {a2lPath}.bak");
+                }
 
                 var writer = new A2lDocumentWriter();
                 var target = output ?? a2lPath;
@@ -143,6 +159,12 @@ public static class MapUpdateCommand
             }
             catch (InvalidMapException ex)
             {
+                Console.Error.WriteLine(ex.Message);
+                ctx.ExitCode = ExitCodes.Error;
+            }
+            catch (SaveGuardRefusedException ex)
+            {
+                // P0-4：语义 emit 回退路径的落盘守卫——指纹不等价拒绝写盘。
                 Console.Error.WriteLine(ex.Message);
                 ctx.ExitCode = ExitCodes.Error;
             }

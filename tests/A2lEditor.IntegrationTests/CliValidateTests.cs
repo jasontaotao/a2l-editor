@@ -11,13 +11,25 @@ public class CliValidateTests
     private static string RepoRoot =>
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
 
+    // 评审 10.3-9：测试程序集按什么配置编译，CLI 就按什么配置构建/运行——
+    // 此前 Release CI（--no-build）会在测试中途触发一次 Debug 重建。
+    // dotnet run 的默认配置是 Debug，必须显式 -c 对齐，--no-build 才找得到产物。
+#if DEBUG
+    private const string CliConfiguration = "Debug";
+#else
+    private const string CliConfiguration = "Release";
+#endif
+
+    // 评审 §4-6：无超时的 WaitForExit 在 CI 卡死时只能靠 6 小时 job 超时兜底。
+    private const int CliTimeoutMs = 180_000;
+
     private static (int ExitCode, string StdOut, string StdErr) RunCli(string args)
     {
         var cliProject = Path.GetFullPath(Path.Combine(RepoRoot, "src", "A2lEditor.Cli"));
         var psi = new ProcessStartInfo
         {
             FileName = "dotnet",
-            Arguments = $"run --project \"{cliProject}\" --no-build -- {args}",
+            Arguments = $"run --project \"{cliProject}\" -c {CliConfiguration} --no-build -- {args}",
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -25,7 +37,11 @@ public class CliValidateTests
             WorkingDirectory = RepoRoot,
         };
         using var p = Process.Start(psi)!;
-        p.WaitForExit();
+        if (!p.WaitForExit(CliTimeoutMs))
+        {
+            p.Kill(entireProcessTree: true);
+            throw new TimeoutException($"CLI run timed out after {CliTimeoutMs / 1000} s: {args}");
+        }
         return (p.ExitCode, p.StandardOutput.ReadToEnd(), p.StandardError.ReadToEnd());
     }
 
@@ -71,7 +87,7 @@ public class CliValidateTests
             var psi = new ProcessStartInfo
             {
                 FileName = "dotnet",
-                Arguments = $"build \"{cliProject}\" -c Debug",
+                Arguments = $"build \"{cliProject}\" -c {CliConfiguration}",
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 UseShellExecute = false,
@@ -79,7 +95,11 @@ public class CliValidateTests
                 WorkingDirectory = RepoRoot,
             };
             using var p = Process.Start(psi)!;
-            p.WaitForExit();
+            if (!p.WaitForExit(CliTimeoutMs))
+            {
+                p.Kill(entireProcessTree: true);
+                throw new TimeoutException($"CLI build timed out after {CliTimeoutMs / 1000} s");
+            }
             if (p.ExitCode != 0)
                 throw new InvalidOperationException(
                     $"CLI build failed (exit {p.ExitCode}):\n{p.StandardOutput.ReadToEnd()}\n{p.StandardError.ReadToEnd()}");

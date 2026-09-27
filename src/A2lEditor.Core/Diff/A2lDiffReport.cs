@@ -25,9 +25,16 @@ public sealed record A2lDiffReport(
                            + m.GroupDiffs.Count(b => b.Kind == kind)
                            + m.AxisDescrDiffs.Count(b => b.Kind == kind)
                            + m.UserRightsDiffs.Count(b => b.Kind == kind)
-                           + m.VersionInfoDiffs.Count(b => b.Kind == kind));
+                           + m.VersionInfoDiffs.Count(b => b.Kind == kind)
+                           + m.MemorySegmentDiffList.Count(b => b.Kind == kind)
+                           + m.UnknownBlockDiffList.Count(b => b.Kind == kind)
+                           + m.IfDataDiffList.Count(b => b.Kind == kind));
 
     public bool HasChanges =>
         TotalAdded > 0 || TotalRemoved > 0 || TotalModified > 0
-        || DocumentChanges.Any(fc => !fc.IsUnchanged);
+        || DocumentChanges.Any(fc => !fc.IsUnchanged)
+        // 2026-09-27 评审 P0-3：模块级 FieldChange（Comment / ModPar）不产生
+        // BlockDiff 条目，但模块 Kind=Modified——此前这类真实变更 HasChanges=false，
+        // CLI 以 exit 0 上报"无差异"。
+        || ModuleDiffs.Any(m => m.Kind != DiffKind.Unchanged);
 }

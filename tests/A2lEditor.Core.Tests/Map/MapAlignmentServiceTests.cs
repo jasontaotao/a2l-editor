@@ -193,4 +193,74 @@ public class MapAlignmentServiceTests
             "语义修改不再销毁原始文本");
         result.NewDocument.HasSemanticEdits.Should().BeTrue();
     }
+
+    // ====================================================================
+    // 2026-09-27 评审 P1-5：覆盖率与回填扩到 CHARACTERISTIC/AXIS_PTS——此前只数
+    // MEASUREMENT，真机 1,377 个 CHARACTERISTIC 既不参与统计也永不被回填（§5.2-4）。
+    // ====================================================================
+
+    private static A2lDocument ThreeKindDoc() => new(
+        A2lVersion.V1_31, "P", "", "", null,
+        new[]
+        {
+            new A2lModule(
+                "M", "",
+                Array.Empty<A2lMeasurement>(),
+                new[]
+                {
+                    new A2lCharacteristic("Char_One", "d", "VALUE", "RL",
+                        0x777, "0", "100", null, null, new LineRange(0, 0)),
+                },
+                new[]
+                {
+                    new A2lAxisPts("Axis_One", "d", "RL", 0x555, "iq", "cm",
+                        10, "0", "100", new LineRange(0, 0), MaxDiff: "5"),
+                },
+                Array.Empty<A2lCompuMethod>(),
+                Array.Empty<A2lRecordLayout>(),
+                Array.Empty<A2lGroup>(),
+                null,
+                Array.Empty<A2lAxisDescr>(),
+                Array.Empty<A2lUserRights>(),
+                Array.Empty<A2lVersionInfo>(),
+                Array.Empty<A2lAxisPtsX>(),
+                new LineRange(0, 0))
+        },
+        "", 0);
+
+    [Fact]
+    public void ValidateCoverage_IncludesCharacteristicsAndAxisPts()
+    {
+        var syms = new[]
+        {
+            new MapSymbol("Char_One", 0x10),
+            new MapSymbol("Axis_One", 0x20),
+            new MapSymbol("Ghost_Symbol", 0x30),
+        };
+
+        var report = _sut.ValidateCoverage(syms, ThreeKindDoc());
+
+        report.MatchedInA2l.Should().Be(2, "CHARACTERISTIC/AXIS_PTS 也计入覆盖统计（§5.2-4）");
+        report.MissingFromA2l.Should().Be(1);
+    }
+
+    [Fact]
+    public void ApplyAddresses_BackfillsCharacteristicsAndAxisPts_AndRecordsOldAddress()
+    {
+        var syms = new[]
+        {
+            new MapSymbol("Char_One", 0xABCD),
+            new MapSymbol("Axis_One", 0x1234),
+        };
+
+        var result = _sut.ApplyAddresses(ThreeKindDoc(), syms, new MapApplyOptions(false, false, null));
+
+        result.UpdatedCount.Should().Be(2);
+        var mod = result.NewDocument!.Modules[0];
+        mod.Characteristics[0].EcuAddress.Should().Be(0xABCDUL);
+        mod.AxisPts[0].EcuAddress.Should().Be(0x1234UL);
+        mod.AxisPts[0].MaxDiff.Should().Be("5", "编辑入口不得丢 MaxDiff 槽位（评审 §7-1）");
+        result.AppliedUpdates.Should().Contain(u => u.ObjectName == "Char_One" && u.OldAddress == 0x777UL,
+            "逐条清单需要旧地址（P1-5）");
+    }
 }

@@ -9,9 +9,15 @@ public sealed class RecentFilesStore
 {
     public const int MaxEntries = 8;
 
-    public static string DefaultPath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-        "a2l-editor", "recent.json");
+    // P2（评审 §4-7）：VM 测试的 1 参构造直落 DefaultPath——测试进程经
+    // A2L_EDITOR_RECENT_PATH 重定向到 temp，不得动开发机真实的最近文件列表。
+    // App.Tests 的 ModuleInitializer 负责在进程加载期设好。
+    public static string DefaultPath { get; } =
+        Environment.GetEnvironmentVariable("A2L_EDITOR_RECENT_PATH") is { Length: > 0 } redirected
+            ? redirected
+            : Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "a2l-editor", "recent.json");
 
     private readonly string _path;
     private readonly List<RecentFileEntry> _entries = new();

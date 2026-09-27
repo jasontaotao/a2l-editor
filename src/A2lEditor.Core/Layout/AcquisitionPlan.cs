@@ -103,15 +103,12 @@ public sealed class AcquisitionPlan
     private static IEnumerable<ValueContract> ContractsOf(A2lModule module, ContractSet contracts)
     {
         // 与 ContractSet 相同的文档顺序（测量 → 标定 → 轴），保证条目编号可复现。
-        foreach (var m in module.Measurements)
-            if (contracts.TryGet(m.Name, out var c) && c.Category == A2lObjectCategory.Measurement)
-                yield return c;
-        foreach (var ch in module.Characteristics)
-            if (contracts.TryGet(ch.Name, out var c) && c.Category == A2lObjectCategory.Characteristic)
-                yield return c;
-        foreach (var a in module.AxisPts)
-            if (contracts.TryGet(a.Name, out var c) && c.Category == A2lObjectCategory.AxisPts)
-                yield return c;
+        // P1-1：三类与类别口径从 BlockTypes 注册表取；重名对象合同被 ContractSet
+        // 只留第一个，这里按类别过滤防止别的 kind 抢走合同。
+        foreach (var kind in BlockTypes.All)
+            foreach (var name in kind.NamesIn(module))
+                if (contracts.TryGet(name, out var c) && c.Category == kind.Category)
+                    yield return c;
     }
 
     /// <summary>

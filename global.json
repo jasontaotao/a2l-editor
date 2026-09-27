@@ -1,0 +1,10 @@
+{
+  // 评审 10.3-9：SDK 版本锁定（此前 CI 用无锁定的 10.0.x 漂浮构建 net8.0 解决方案）。
+  // latestFeature = 锁定 10.0 主次版本带，取已安装的最新 feature band/补丁——
+  // 开发机 10.0.401 与 CI setup-dotnet(global-json-file) 同源。
+  "sdk": {
+    "version": "10.0.100",
+    "rollForward": "latestFeature",
+    "allowPrerelease": false
+  }
+}

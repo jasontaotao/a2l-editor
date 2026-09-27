@@ -90,7 +90,9 @@
         </Menu>
         <ToolBar DockPanel.Dock="Top">
             <Button Content="打开" Command="{Binding OpenCommand}" x:Name="OpenButton"/>
-            <Button Content="保存" Command="{Binding SaveCommand}" x:Name="SaveButton"/>
+            <!-- 评审 10.3-11：工具栏 Save 与菜单 Save 同走 ApplicationCommands.Save——
+                 同一 CommandBinding(IsDirty 门控)，不再"菜单灰着、工具栏恒可点"。 -->
+            <Button Content="保存" Command="ApplicationCommands.Save" x:Name="SaveButton"/>
             <Separator/>
             <TextBlock Text="{Binding ModuleSummary}" VerticalAlignment="Center" Margin="6,0"/>
             <TextBlock Text="{Binding RecentFilesStatusMessage}" VerticalAlignment="Center" Margin="12,0"
@@ -99,6 +101,8 @@
         <StatusBar DockPanel.Dock="Bottom">
             <TextBlock Text="{Binding StatusMessage}"/>
             <TextBlock Text=" ● " Visibility="{Binding IsDirty, Converter={x:Static ctl:BoolToVisibilityConverter.Instance}}"/>
+            <!-- P0-1（评审 §5.1）：编码显示——GB18030 还是 UTF-8 必须看得见 -->
+            <TextBlock Text="{Binding EncodingDisplay}" Foreground="Gray" Margin="12,0,0,0"/>
         </StatusBar>
         <ctl:ErrorListPanel x:Name="ErrorPanel" DockPanel.Dock="Bottom"
                             DataContext="{Binding ParseErrors}"/>
@@ -106,6 +110,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="280" x:Name="TreeColumn"/>
                 <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="260" x:Name="DetailsColumn"/>
             </Grid.ColumnDefinitions>
             <TreeView Grid.Column="0" x:Name="ModuleTree"
                       VirtualizingPanel.IsVirtualizing="True"
@@ -115,6 +120,8 @@
                                x:Name="TextEditor"
                                Text="{Binding RawText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                IsDirty="{Binding IsDirty, Mode=TwoWay}"/>
+            <!-- P1-2（评审 §5）：属性/详情面板——Core 里已实现的模型字段终于可见 -->
+            <ctl:ObjectDetailsPanel x:Name="DetailsPanel" Grid.Column="2"/>
         </Grid>
     </DockPanel>
     </Border>

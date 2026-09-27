@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using System.Linq;
 using System.Text;
 using A2lEditor.Core.Model;
+using A2lEditor.Core.Parsing;
 
 namespace A2lEditor.Core.Serialization;
 
@@ -17,29 +18,141 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         return sw.ToString();
     }
 
-    public void WriteToFile(A2lDocument doc, string path)
+    /// <summary>
+    /// 出文本点自检（2026-09-27 评审三轮 ④）：语义 emit 的结果必须先过 SaveGuard
+    /// 指纹，等价才交出去。落盘点那道守卫（WriteToFile）只盯得住"带 HasSemanticEdits
+    /// 的文档进 WriteToFile"这条路；GUI 的 Format 与 Apply MAP 全量回退是把 emit
+    /// 结果灌回编辑缓冲区、之后按逐字回显存盘——那条路上落盘守卫构造上不会响，
+    /// 所以重排风险要在交文本这一刻就拦。不等价抛 <see cref="SaveGuardRefusedException"/>。
+    /// </summary>
+    public string EmitGuarded(A2lDocument doc, IA2lEmitter? emitter = null)
     {
-        // v0.21 B5: 按源文件编码写回（标准编码可解析时）。CodePages-only
-        // 编码（如 GB18030）无 provider 不可解析 → 回退 UTF-8，字符零丢失。
-        using var sw = new StreamWriter(path, append: false, ResolveEncoding(doc.SourceEncoding, doc.SourceHasBom));
-        WriteToString(doc, sw);
+        var used = emitter ?? this;
+        if (!SaveGuard.Verify(doc, used, out var diff))
+            throw new SaveGuardRefusedException(diff);
+        return used.EmitToString(doc);
     }
 
-    // 写回策略：仅对 Unicode 系编码（webName 以 "utf-" 开头且非 utf-8）做原编码写回——
-    // UTF-16/32 源文件不再被转成 UTF-8。UTF-8 路径与所有其余编码（含被 UtfUnknown 对
-    // 纯 ASCII 文件误检出的 gb18030）统一回退 UTF-8；两种路径的 BOM 均跟随源文件形态
-    // （SourceHasBom，spec §11.8 存盘零差异）。S1-fix5a: 提为 internal 供 CLI map update
-    // 的语义 emit 回退写盘复用（InternalsVisibleTo: a2l-editor，fix7 已修正死条目）。
+    /// <summary>
+    /// 写盘（2026-09-27 评审 P0-1/P0-2/P0-4 收口）：
+    /// ① HasSemanticEdits 的文档先过 SaveGuard——emit→重解析指纹不等价即拒绝写盘
+    ///    （SaveGuardRefusedException）。语义 emit / 行补丁回退正是能整文件重排的
+    ///    路径，守卫必须挂在落盘点上；逐字回显（RawText passthrough）构造上恒等于
+    ///    原文，不需要守卫。
+    /// ② 编码：utf-16/32 系与 CodePages 编码（gb18030/big5/…）按源编码写回；源编码
+    ///    无法无损表示当前文本时（如 ASCII 检出的文件里新增了中文）回落 UTF-8。
+    /// ③ 原子写：先写同目录唯一名 temp，再 File.Replace / File.Move——中断不再留
+    ///    半截文件，也不会踩到用户自己的文件。
+    /// 返回实际使用的编码，调用方可据此提示"源编码 → 写出编码"变化。
+    /// </summary>
+    public Encoding WriteToFile(A2lDocument doc, string path)
+    {
+        if (doc.HasSemanticEdits && !SaveGuard.Verify(doc, this, out var guardDiff))
+            throw new SaveGuardRefusedException(guardDiff);
+
+        var text = EmitToString(doc);
+        var encoding = ResolveEncoding(doc.SourceEncoding, doc.SourceHasBom);
+        if (!IsLossless(text, encoding))
+            encoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: doc.SourceHasBom);
+
+        WriteTextAtomic(path, text, encoding);
+        return encoding;
+    }
+
+    /// <summary>公开的"将要按什么编码写出"预判（GUI 存盘前确认用）——与 WriteToFile
+    /// 的实际解析同一口径（含无损回落 UTF-8 的判定）。</summary>
+    public static Encoding ResolveWriteEncoding(string? sourceEncoding, bool sourceHasBom, string text)
+    {
+        var encoding = ResolveEncoding(sourceEncoding, sourceHasBom);
+        return IsLossless(text, encoding)
+            ? encoding
+            : new UTF8Encoding(encoderShouldEmitUTF8Identifier: sourceHasBom);
+    }
+
+    // 写回策略（P0-2，取代旧的"仅 utf-* 写回"）：源编码能解析就按源编码写回——
+    // UTF-16/32 系 webName 直接 GetEncoding；其余（gb18030/big5/shift_jis/…）走
+    // CodePages provider（读取端 A2lTextFileReader 已注册，这里 EnsureRegistered
+    // 兜底直构造场景）。旧注释"CodePages-only 编码无 provider 不可解析 → 回退
+    // UTF-8"已过期：provider 自 v0.21 B5 起在读取端注册，GB18030 一直可解析。
+    // 无法解析的编码名（防御）与 null/utf-8 回落 UTF-8。BOM 跟随 SourceHasBom。
     internal static Encoding ResolveEncoding(string? sourceEncoding, bool sourceHasBom)
     {
+        CodePagesEncodingSupport.EnsureRegistered();
         if (string.IsNullOrEmpty(sourceEncoding) ||
             sourceEncoding.Equals("utf-8", StringComparison.OrdinalIgnoreCase) ||
-            sourceEncoding.Equals("utf8", StringComparison.OrdinalIgnoreCase) ||
-            !sourceEncoding.StartsWith("utf-", StringComparison.OrdinalIgnoreCase))
+            sourceEncoding.Equals("utf8", StringComparison.OrdinalIgnoreCase))
             return new UTF8Encoding(encoderShouldEmitUTF8Identifier: sourceHasBom);
-        // 该分支只会收到 UtfUnknown/CLR 的标准 utf-* webName（utf-16/16le/16be/32/32le/32be），
-        // GetEncoding 不可能抛 ArgumentException——原先的 catch 分支是死代码，已删除。
-        return Encoding.GetEncoding(sourceEncoding);
+        if (sourceEncoding.StartsWith("utf-", StringComparison.OrdinalIgnoreCase))
+            return Encoding.GetEncoding(sourceEncoding);
+        try
+        {
+            return Encoding.GetEncoding(sourceEncoding);
+        }
+        catch (ArgumentException)
+        {
+            return new UTF8Encoding(encoderShouldEmitUTF8Identifier: sourceHasBom);
+        }
+    }
+
+    // 无损判定：源编码必须能表示当前文本的全部字符，否则回落 UTF-8（防止
+    // ASCII 检出文件里新增中文被写成 '?'）。UTF-8 恒无损，直接短路。
+    private static bool IsLossless(string text, Encoding encoding)
+    {
+        if (encoding is UTF8Encoding) return true;
+        try
+        {
+            var strict = Encoding.GetEncoding(encoding.CodePage,
+                new EncoderExceptionFallback(), new DecoderExceptionFallback());
+            strict.GetBytes(text);
+            return true;
+        }
+        catch (EncoderFallbackException)
+        {
+            return false;
+        }
+    }
+
+    // P0-1: 原子写——temp 与目标同目录同卷（File.Replace 的硬要求），替换成功后
+    // temp 消失；写/替换失败时原文件字节不动，且清理残留 temp。
+    // temp 名必须唯一（2026-09-27 评审三轮 ⑤）：固定 "目标.tmp" 会吃掉用户本来就
+    // 有的同名文件（实测：预先放一个 x.a2l.tmp，保存后它被覆盖并改名上目标），
+    // 两个实例同时存同一文件也会撞同一个 temp 互相踩。
+    private static void WriteTextAtomic(string path, string text, Encoding encoding)
+    {
+        var fullPath = Path.GetFullPath(path);
+        var dir = Path.GetDirectoryName(fullPath)
+                  ?? throw new IOException($"Cannot resolve directory of '{path}'.");
+        var temp = Path.Combine(dir,
+            Path.GetFileName(fullPath) + ".tmp-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (var sw = new StreamWriter(temp, append: false, encoding))
+            {
+                sw.Write(text);
+            }
+            if (File.Exists(fullPath))
+            {
+                try
+                {
+                    File.Replace(temp, fullPath, destinationBackupFileName: null);
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    // 平台不支持 Replace（罕见）：退化为删除+改名，尽力而为。
+                    File.Delete(fullPath);
+                    File.Move(temp, fullPath);
+                }
+            }
+            else
+            {
+                File.Move(temp, fullPath);
+            }
+        }
+        catch
+        {
+            try { File.Delete(temp); } catch { /* best effort */ }
+            throw;
+        }
     }
 
     public void WriteToString(A2lDocument doc, TextWriter sw)
@@ -270,7 +383,8 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         WriteEscapedString(sw, m.LongIdentifier);
         sw.WriteLine();
         sw.Write("      ");
-        sw.Write(m.DataType);
+        // 未建模类型名（A_UINT/BYTE/…）按原文写回；已知类型仍走枚举名（单一事实源）。
+        sw.Write(string.IsNullOrEmpty(m.RawDataType) ? m.DataType.ToString() : m.RawDataType);
         sw.Write(' ');
         if (!string.IsNullOrEmpty(m.CompuMethod)) sw.Write(m.CompuMethod);
         sw.Write(' ');
@@ -370,7 +484,8 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         // InputQuantity RecordLayout CompuMethod NumberOfAxisPts Lower Upper）。
         // 旧实现把 RecordLayout 排在地址前——重解析时地址槽被标识符占据（重解析
         // 必然 STALE，SaveGuard 拦截）；布局也压成单行。地址 emit 补 0x 前缀对齐真机。
-        // 真机 MaxDiff 槽位未建模（T4 冻结裁决：不加字段只修解析），语义 emit 不携带。
+        // 2026-09-27 评审 P1-5：MaxDiff 槽位已建模（§7-1），emit 放在 RecordLayout
+        // 与 CompuMethod 之间（真机书写序）。
         sw.Write("/begin AXIS_PTS ");
         sw.Write(a.Name);
         sw.Write(' ');
@@ -384,6 +499,7 @@ public sealed class A2lDocumentWriter : IA2lEmitter
         sw.Write(' ');
         if (!string.IsNullOrEmpty(a.RecordLayout)) sw.Write(a.RecordLayout);
         sw.Write(' ');
+        if (!string.IsNullOrEmpty(a.MaxDiff)) { sw.Write(a.MaxDiff); sw.Write(' '); }
         if (!string.IsNullOrEmpty(a.CompuMethod)) sw.Write(a.CompuMethod);
         sw.Write(' ');
         if (a.NumberOfAxisPts is { } axisPointCount) sw.Write(axisPointCount);
@@ -825,13 +941,13 @@ public sealed class A2lDocumentWriter : IA2lEmitter
 
         // 收集序 = WriteModule 的 emit 序（决定同偏移零长插入的拼接次序）。
         if (!TryProcessBlocks(module.Measurements, m => m.SourceLines, m => m.SourceText,
-                m => EmitBlock(sw => WriteMeasurement(sw, m)), "MEASUREMENT",
+                m => EmitBlock(sw => WriteMeasurement(sw, m)), BlockTypes.Measurement.Keyword,
                 raw, moduleStart, moduleEnd, lines, ops)) return false;
         if (!TryProcessBlocks(module.Characteristics, c => c.SourceLines, c => c.SourceText,
-                c => EmitBlock(sw => WriteCharacteristic(sw, c)), "CHARACTERISTIC",
+                c => EmitBlock(sw => WriteCharacteristic(sw, c)), BlockTypes.Characteristic.Keyword,
                 raw, moduleStart, moduleEnd, lines, ops)) return false;
         if (!TryProcessBlocks(module.AxisPts, a => a.SourceLines, a => a.SourceText,
-                a => EmitBlock(sw => WriteAxisPts(sw, a)), "AXIS_PTS",
+                a => EmitBlock(sw => WriteAxisPts(sw, a)), BlockTypes.AxisPts.Keyword,
                 raw, moduleStart, moduleEnd, lines, ops)) return false;
         if (!TryProcessBlocks(module.RecordLayouts, r => r.SourceLines, r => r.SourceText,
                 r => EmitBlock(sw => WriteRecordLayout(sw, r)), "RECORD_LAYOUT",

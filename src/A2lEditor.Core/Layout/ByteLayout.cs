@@ -13,7 +13,7 @@ public static class ByteLayout
     /// <summary>A2L 标准宽度：UBYTE/SBYTE 1、UWORD/SWORD 2、ULONG/SLONG/FLOAT32 4、FLOAT64 8。</summary>
     public static int SizeOf(A2lDataType t) => t switch
     {
-        A2lDataType.UBYTE or A2lDataType.SBYTE => 1,
+        A2lDataType.UBYTE or A2lDataType.SBYTE or A2lDataType.BOOLEAN => 1,
         A2lDataType.UWORD or A2lDataType.SWORD => 2,
         A2lDataType.ULONG or A2lDataType.SLONG => 4,
         A2lDataType.FLOAT32_IEEE => 4,
@@ -41,6 +41,7 @@ public static class ByteLayout
         {
             A2lDataType.UBYTE => le[0],
             A2lDataType.SBYTE => (sbyte)le[0],
+            A2lDataType.BOOLEAN => le[0] == 0 ? 0 : 1,
             A2lDataType.UWORD => BitConverter.ToUInt16(le),
             A2lDataType.SWORD => BitConverter.ToInt16(le),
             A2lDataType.ULONG => BitConverter.ToUInt32(le),
@@ -63,6 +64,7 @@ public static class ByteLayout
         {
             case A2lDataType.UBYTE: le[0] = (byte)RoundInRange(rawValue, 0, byte.MaxValue, t); break;
             case A2lDataType.SBYTE: le[0] = (byte)(sbyte)RoundInRange(rawValue, sbyte.MinValue, sbyte.MaxValue, t); break;
+            case A2lDataType.BOOLEAN: le[0] = (byte)RoundInRange(rawValue, 0, 1, t); break;
             case A2lDataType.UWORD: BitConverter.GetBytes((ushort)RoundInRange(rawValue, 0, ushort.MaxValue, t)).CopyTo(le); break;
             case A2lDataType.SWORD: BitConverter.GetBytes((short)RoundInRange(rawValue, short.MinValue, short.MaxValue, t)).CopyTo(le); break;
             case A2lDataType.ULONG: BitConverter.GetBytes((uint)RoundInRange(rawValue, 0, uint.MaxValue, t)).CopyTo(le); break;

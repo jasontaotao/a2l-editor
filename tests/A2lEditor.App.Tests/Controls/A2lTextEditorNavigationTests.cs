@@ -57,4 +57,37 @@ public class A2lTextEditorNavigationTests
                 "Ctrl+Z after New must not resurrect the previous document");
         });
     }
+
+    // 评审 10.3-10：Apply MAP / Format 整体替换文本后，光标不得跳回文件头。
+    [Fact]
+    public void TextReplaced_Wholesale_CaretStaysAnchored()
+    {
+        StaRunner.Run(() =>
+        {
+            var editor = new A2lTextEditor { Text = "alpha\nbeta\ngamma\n" };
+            editor.Editor.CaretOffset = 8; // inside "beta"
+
+            var replacement = "ALPHA\nBETA\nGAMMA\nDELTA\n";
+            editor.Text = replacement;
+
+            editor.Editor.Text.Should().Be(replacement);
+            editor.Editor.CaretOffset.Should().Be(8,
+                "wholesale replacement must preserve the caret offset");
+        });
+    }
+
+    [Fact]
+    public void TextReplaced_CaretBeyondNewLength_Clamps()
+    {
+        StaRunner.Run(() =>
+        {
+            var editor = new A2lTextEditor { Text = "a very long document with lots of text\n" };
+            editor.Editor.CaretOffset = 30;
+
+            editor.Text = "short";
+
+            editor.Editor.CaretOffset.Should().Be(5,
+                "caret must clamp to the end of the new text instead of throwing");
+        });
+    }
 }

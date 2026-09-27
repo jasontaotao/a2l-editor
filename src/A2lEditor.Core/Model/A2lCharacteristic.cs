@@ -46,4 +46,12 @@ public sealed record A2lCharacteristic(
     /// <summary>解析器未建模的尾巴 token/子块（恒非空，保持位置参数兼容）。</summary>
     public IReadOnlyList<string> BodyTail { get; init; } =
         BodyTail ?? Array.Empty<string>();
+
+    /// <summary>
+    /// 显式编辑入口（与 A2lMeasurement 同一冻结规则）：改地址必须走这里——自动清掉
+    /// SourceText 保证语义 emit 生效；BodyTail/AXIS_DESCR/MATRIX_DIM 等原样保留。
+    /// （2026-09-27 评审 P1-5。）
+    /// </summary>
+    public A2lCharacteristic WithEditedAddress(ulong address, string? addressText = null) =>
+        this with { EcuAddress = address, EcuAddressText = addressText, SourceText = null };
 }

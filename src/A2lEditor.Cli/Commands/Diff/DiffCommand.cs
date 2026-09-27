@@ -1,5 +1,7 @@
 using System.CommandLine;
 using System.CommandLine.Invocation;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using A2lEditor.Core.Diff;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
@@ -9,16 +11,24 @@ namespace A2lEditor.Cli.Commands.Diff;
 
 public static class DiffCommand
 {
+    // P1-4（评审 §8）：机器可读输出——diff 报告从"一坨文本"变成可核对清单。
+    private static readonly JsonSerializerOptions JsonOpts = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
     public static Command Create()
     {
         var file1Arg = new Argument<string>("file1", "First .a2l file (baseline)");
         var file2Arg = new Argument<string>("file2", "Second .a2l file (compared)");
         var briefOpt = new Option<bool>("--brief", () => false, "Only show summary, skip detail");
         var showUnchangedOpt = new Option<bool>("--unchanged", () => false, "Show unchanged entries too");
+        var jsonOpt = new Option<bool>("--json", "Emit the diff report as JSON (machine-readable)");
 
         var cmd = new Command("compare", "Compare two .a2l files")
         {
-            file1Arg, file2Arg, briefOpt, showUnchangedOpt
+            file1Arg, file2Arg, briefOpt, showUnchangedOpt, jsonOpt
         };
 
         cmd.SetHandler((InvocationContext ctx) =>
@@ -27,6 +37,7 @@ public static class DiffCommand
             var file2 = ctx.ParseResult.GetValueForArgument(file2Arg);
             var brief = ctx.ParseResult.GetValueForOption(briefOpt);
             var showUnchanged = ctx.ParseResult.GetValueForOption(showUnchangedOpt);
+            var json = ctx.ParseResult.GetValueForOption(jsonOpt);
 
             // 验证文件存在
             if (!File.Exists(file1))
@@ -61,7 +72,10 @@ public static class DiffCommand
             var report = service.DiffDocuments(doc1, doc2, file1, file2);
 
             // 输出
-            WriteReport(report, brief, showUnchanged);
+            if (json)
+                Console.WriteLine(JsonSerializer.Serialize(report, JsonOpts));
+            else
+                WriteReport(report, brief, showUnchanged);
 
             ctx.ExitCode = report.HasChanges ? ExitCodes.Findings : ExitCodes.Success;
             return Task.CompletedTask;
@@ -127,9 +141,16 @@ public static class DiffCommand
                 Console.WriteLine($"        {mod.ModParChange.OldValue} → {mod.ModParChange.NewValue}");
             }
 
-            WriteBlockDiffs("MEASUREMENT", mod.MeasurementDiffs, showUnchanged);
-            WriteBlockDiffs("CHARACTERISTIC", mod.CharacteristicDiffs, showUnchanged);
-            WriteBlockDiffs("AXIS_PTS", mod.AxisPtsDiffs, showUnchanged);
+            // P0-3：模块注释
+            if (mod.CommentChange is not null)
+            {
+                Console.WriteLine($"    ─ MODULE Comment — Modified");
+                Console.WriteLine($"        {mod.CommentChange.OldValue} → {mod.CommentChange.NewValue}");
+            }
+
+            WriteBlockDiffs(BlockTypes.Measurement.Keyword, mod.MeasurementDiffs, showUnchanged);
+            WriteBlockDiffs(BlockTypes.Characteristic.Keyword, mod.CharacteristicDiffs, showUnchanged);
+            WriteBlockDiffs(BlockTypes.AxisPts.Keyword, mod.AxisPtsDiffs, showUnchanged);
             WriteBlockDiffs("AXIS_PTS_X", mod.AxisPtsXDiffs, showUnchanged);
             WriteBlockDiffs("COMPU_METHOD", mod.CompuMethodDiffs, showUnchanged);
             WriteBlockDiffs("RECORD_LAYOUT", mod.RecordLayoutDiffs, showUnchanged);
@@ -137,6 +158,9 @@ public static class DiffCommand
             WriteBlockDiffs("AXIS_DESCR", mod.AxisDescrDiffs, showUnchanged);
             WriteBlockDiffs("USER_RIGHTS", mod.UserRightsDiffs, showUnchanged);
             WriteBlockDiffs("VERSION", mod.VersionInfoDiffs, showUnchanged);
+            WriteBlockDiffs("MEMORY_SEGMENT", mod.MemorySegmentDiffList, showUnchanged);
+            WriteBlockDiffs("UNKNOWN_BLOCK", mod.UnknownBlockDiffList, showUnchanged);
+            WriteBlockDiffs("IF_DATA", mod.IfDataDiffList, showUnchanged);
 
             Console.WriteLine();
         }
@@ -191,7 +215,10 @@ public static class DiffCommand
               + CountKind(mod.GroupDiffs, DiffKind.Added)
               + CountKind(mod.AxisDescrDiffs, DiffKind.Added)
               + CountKind(mod.UserRightsDiffs, DiffKind.Added)
-              + CountKind(mod.VersionInfoDiffs, DiffKind.Added);
+              + CountKind(mod.VersionInfoDiffs, DiffKind.Added)
+              + CountKind(mod.MemorySegmentDiffList, DiffKind.Added)
+              + CountKind(mod.UnknownBlockDiffList, DiffKind.Added)
+              + CountKind(mod.IfDataDiffList, DiffKind.Added);
 
         removed = CountKind(mod.MeasurementDiffs, DiffKind.Removed)
                 + CountKind(mod.CharacteristicDiffs, DiffKind.Removed)
@@ -202,7 +229,10 @@ public static class DiffCommand
                 + CountKind(mod.GroupDiffs, DiffKind.Removed)
                 + CountKind(mod.AxisDescrDiffs, DiffKind.Removed)
                 + CountKind(mod.UserRightsDiffs, DiffKind.Removed)
-                + CountKind(mod.VersionInfoDiffs, DiffKind.Removed);
+                + CountKind(mod.VersionInfoDiffs, DiffKind.Removed)
+                + CountKind(mod.MemorySegmentDiffList, DiffKind.Removed)
+                + CountKind(mod.UnknownBlockDiffList, DiffKind.Removed)
+                + CountKind(mod.IfDataDiffList, DiffKind.Removed);
 
         modified = CountKind(mod.MeasurementDiffs, DiffKind.Modified)
                  + CountKind(mod.CharacteristicDiffs, DiffKind.Modified)
@@ -213,7 +243,10 @@ public static class DiffCommand
                  + CountKind(mod.GroupDiffs, DiffKind.Modified)
                  + CountKind(mod.AxisDescrDiffs, DiffKind.Modified)
                  + CountKind(mod.UserRightsDiffs, DiffKind.Modified)
-                 + CountKind(mod.VersionInfoDiffs, DiffKind.Modified);
+                 + CountKind(mod.VersionInfoDiffs, DiffKind.Modified)
+                 + CountKind(mod.MemorySegmentDiffList, DiffKind.Modified)
+                 + CountKind(mod.UnknownBlockDiffList, DiffKind.Modified)
+                 + CountKind(mod.IfDataDiffList, DiffKind.Modified);
     }
 
     private static int CountKind(IReadOnlyList<Core.Diff.BlockDiff> diffs, DiffKind kind) =>

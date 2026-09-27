@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
+using A2lEditor.App.Diff;
 using A2lEditor.Core.Diff;
 using A2lEditor.Core.Merge;
 using A2lEditor.Core.Model;
@@ -17,6 +18,16 @@ public partial class DiffReportDialog : Window
     private string? _baselinePath;
     private string? _comparedPath;
     private A2lDiffReport? _lastReport;
+    private A2lDocument? _baselineDoc;
+    private A2lDocument? _comparedDoc;
+    private IReadOnlyList<DiffEntryBuilder.DiffEntryRow> _allEntries =
+        Array.Empty<DiffEntryBuilder.DiffEntryRow>();
+
+    /// <summary>
+    /// P1-4：双击 diff 条目请求跳转（目标文件路径 + 1-based 行号）。
+    /// MainWindow 决定目标文件是否是编辑器当前打开的文件。
+    /// </summary>
+    public event Action<string, int>? NavigateToFileLineRequested;
 
     public DiffReportDialog()
     {
@@ -77,6 +88,12 @@ public partial class DiffReportDialog : Window
 
             var service = new A2lDiffService();
             _lastReport = service.DiffDocuments(doc1, doc2, _baselinePath, _comparedPath);
+            _baselineDoc = doc1;
+            _comparedDoc = doc2;
+
+            // P1-4：报告同时展开为可过滤/可跳转的条目行。
+            _allEntries = DiffEntryBuilder.Build(_lastReport, doc1, doc2);
+            ApplyFilter(FilterBox.Text);
 
             ReportBox.Text = FormatReport(_lastReport);
 
@@ -181,6 +198,35 @@ public partial class DiffReportDialog : Window
     private void OnClose(object sender, RoutedEventArgs e) => Close();
 
     // ====================================================================
+    // P1-4：结果过滤 + 双击跳转
+    // ====================================================================
+
+    private void OnFilterChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        => ApplyFilter(FilterBox.Text);
+
+    private void ApplyFilter(string? filter)
+    {
+        if (EntriesList is null) return; // XAML 尚未初始化完
+        var view = _allEntries.Where(r => r.Matches(filter)).ToList();
+        EntriesList.ItemsSource = view;
+        FilterCountBlock.Text = _allEntries.Count == 0
+            ? ""
+            : $"{view.Count} / {_allEntries.Count} changes";
+    }
+
+    private void OnEntryDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (EntriesList.SelectedItem is not DiffEntryBuilder.DiffEntryRow row) return;
+        var (path, line) = row.PreferJump(_baselinePath, _comparedPath);
+        if (path is null || line <= 0)
+        {
+            SummaryBlock.Text = "No source line resolved for this entry (module/block not found).";
+            return;
+        }
+        NavigateToFileLineRequested?.Invoke(path, line);
+    }
+
+    // ====================================================================
     // 报告格式化（与 CLI 输出格式一致）
     // ====================================================================
 
@@ -233,6 +279,13 @@ public partial class DiffReportDialog : Window
                 w.WriteLine($"        {mod.ModParChange.OldValue} → {mod.ModParChange.NewValue}");
             }
 
+            // P0-3：模块注释
+            if (mod.CommentChange is not null)
+            {
+                w.WriteLine($"    ─ MODULE Comment — Modified");
+                w.WriteLine($"        {mod.CommentChange.OldValue} → {mod.CommentChange.NewValue}");
+            }
+
             WriteBlockDiffs(w, mod.MeasurementDiffs);
             WriteBlockDiffs(w, mod.CharacteristicDiffs);
             WriteBlockDiffs(w, mod.AxisPtsDiffs);
@@ -243,6 +296,9 @@ public partial class DiffReportDialog : Window
             WriteBlockDiffs(w, mod.AxisDescrDiffs);
             WriteBlockDiffs(w, mod.UserRightsDiffs);
             WriteBlockDiffs(w, mod.VersionInfoDiffs);
+            WriteBlockDiffs(w, mod.MemorySegmentDiffList);
+            WriteBlockDiffs(w, mod.UnknownBlockDiffList);
+            WriteBlockDiffs(w, mod.IfDataDiffList);
 
             w.WriteLine();
         }
@@ -289,7 +345,10 @@ public partial class DiffReportDialog : Window
               + CountKind(mod.GroupDiffs, DiffKind.Added)
               + CountKind(mod.AxisDescrDiffs, DiffKind.Added)
               + CountKind(mod.UserRightsDiffs, DiffKind.Added)
-              + CountKind(mod.VersionInfoDiffs, DiffKind.Added);
+              + CountKind(mod.VersionInfoDiffs, DiffKind.Added)
+              + CountKind(mod.MemorySegmentDiffList, DiffKind.Added)
+              + CountKind(mod.UnknownBlockDiffList, DiffKind.Added)
+              + CountKind(mod.IfDataDiffList, DiffKind.Added);
 
         removed = CountKind(mod.MeasurementDiffs, DiffKind.Removed)
                 + CountKind(mod.CharacteristicDiffs, DiffKind.Removed)
@@ -300,7 +359,10 @@ public partial class DiffReportDialog : Window
                 + CountKind(mod.GroupDiffs, DiffKind.Removed)
                 + CountKind(mod.AxisDescrDiffs, DiffKind.Removed)
                 + CountKind(mod.UserRightsDiffs, DiffKind.Removed)
-                + CountKind(mod.VersionInfoDiffs, DiffKind.Removed);
+                + CountKind(mod.VersionInfoDiffs, DiffKind.Removed)
+                + CountKind(mod.MemorySegmentDiffList, DiffKind.Removed)
+                + CountKind(mod.UnknownBlockDiffList, DiffKind.Removed)
+                + CountKind(mod.IfDataDiffList, DiffKind.Removed);
 
         modified = CountKind(mod.MeasurementDiffs, DiffKind.Modified)
                  + CountKind(mod.CharacteristicDiffs, DiffKind.Modified)
@@ -311,7 +373,10 @@ public partial class DiffReportDialog : Window
                  + CountKind(mod.GroupDiffs, DiffKind.Modified)
                  + CountKind(mod.AxisDescrDiffs, DiffKind.Modified)
                  + CountKind(mod.UserRightsDiffs, DiffKind.Modified)
-                 + CountKind(mod.VersionInfoDiffs, DiffKind.Modified);
+                 + CountKind(mod.VersionInfoDiffs, DiffKind.Modified)
+                 + CountKind(mod.MemorySegmentDiffList, DiffKind.Modified)
+                 + CountKind(mod.UnknownBlockDiffList, DiffKind.Modified)
+                 + CountKind(mod.IfDataDiffList, DiffKind.Modified);
     }
 
     private static int CountKind(System.Collections.Generic.IReadOnlyList<BlockDiff> diffs, DiffKind kind) =>

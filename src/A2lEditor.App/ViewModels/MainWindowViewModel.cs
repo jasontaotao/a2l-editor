@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Text;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
 using A2lEditor.App.RecentFiles;
@@ -24,12 +25,18 @@ public partial class MainWindowViewModel : ObservableObject
     private string? _sourceEncodingWebName;
     private bool _sourceHasBom;
 
+    // P0-4（评审 §3.2-4）：加载时实测的磁盘文件指纹——Save 前比对，外部工具
+    // （INCA/同事）改过文件不再被静默整文件覆盖。
+    private (DateTime LastWriteUtc, long Length)? _loadedStamp;
+
     [ObservableProperty] private string _filePath = "";
     [ObservableProperty] private string _title = "a2l-editor — (no file)";
     [ObservableProperty] private string _rawText = "";
     [ObservableProperty] private bool _isDirty;
     [ObservableProperty] private string _moduleSummary = "";
     [ObservableProperty] private string _statusMessage = "Ready";
+    // P0-1（评审 §5.1）：状态栏编码显示——检测做了、转码也发生过，但此前 UI 上一处都不说。
+    [ObservableProperty] private string _encodingDisplay = "";
 
     [ObservableProperty] private ObservableCollection<ParseError> _parseErrors = new();
     [ObservableProperty] private ObservableCollection<RecentFileEntry> _recentFiles = new();
@@ -37,8 +44,16 @@ public partial class MainWindowViewModel : ObservableObject
 
     public event Action<int>? NavigateToLineRequested;
 
+    /// <summary>P1-5（评审 §5.2-4）：Apply MAP 后的逐条清单——由 MainWindow 弹对话框显示。</summary>
+    public event Action<MapApplyReport>? MapApplyReportRequested;
+
     /// <summary>True when a file path is set (used to gate Save As / file-scoped commands).</summary>
     public bool IsFileOpen => !string.IsNullOrEmpty(FilePath);
+
+    // 评审 10.3-11：菜单/工具栏 Save 的可用态走 CommandBinding(CanExecute=IsDirty)，
+    // CommandManager 不感知 VM 属性变化——IsDirty 翻转时主动触发重查询，两个入口同步。
+    partial void OnIsDirtyChanged(bool value) =>
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
 
     public MainWindowViewModel(IDialogService dialog)
         : this(dialog, new MapAlignmentService(new MapSymbolTableAdapter())) { }
@@ -75,30 +90,65 @@ public partial class MainWindowViewModel : ObservableObject
                 "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
-        // S1-fix5a: 重解析产物贴回加载时实测的编码/BOM 形态（必须在 SaveGuard 之前一次贴齐），
-        // 否则 WriteToFile 恒走 UTF-8 无 BOM，带 BOM/UTF-16 源存盘即失真。
-        var doc = result.Value with { SourceEncoding = _sourceEncodingWebName, SourceHasBom = _sourceHasBom };
-        // S1-T12（spec §9 唯一严重性升级）：存盘前拦截——emit→重解析指纹比对
-        // 不等价就不写盘（宁可误报也不许静默改坏用户文件），差异行进错误窗。
-        if (!SaveGuard.Verify(doc, out var saveGuardDiff))
+
+        // P0-4：外部改动检测——加载后被其它工具改过的文件，覆盖前显式确认。
+        if (HasExternalChange(FilePath))
         {
-            _dialog.ShowError("Cannot save",
-                "SaveGuard refused to write: emitted output does not match the model.\n" +
-                string.Join("\n", saveGuardDiff));
-            return;
+            if (!_dialog.Confirm("File changed on disk",
+                    "The file was modified outside the editor since it was loaded.\n" +
+                    "Overwrite the external changes anyway?"))
+            {
+                StatusMessage = "Save cancelled: file changed on disk";
+                return;
+            }
         }
-        // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框
+
+        var doc = result.Value with { SourceEncoding = _sourceEncodingWebName, SourceHasBom = _sourceHasBom };
+
+        // P0-1（评审实验 1）：源编码 ≠ 将写出的编码时，落盘前显式确认——
+        // 静默转码就是把整份交付文件换成另一种编码。
+        var plannedEncoding = A2lDocumentWriter.ResolveWriteEncoding(doc.SourceEncoding, doc.SourceHasBom, RawText);
+        if (!SameEncoding(plannedEncoding, _sourceEncodingWebName))
+        {
+            if (!_dialog.Confirm("Encoding will change",
+                    $"The file will be written as {plannedEncoding.WebName.ToUpperInvariant()} " +
+                    $"(loaded as {_sourceEncodingWebName?.ToUpperInvariant()}).\n" +
+                    "The bytes of the whole file will change. Continue?"))
+            {
+                StatusMessage = "Save cancelled: encoding change";
+                return;
+            }
+        }
+
+        // P0-1：写盘前留一份 .bak（保留最近 1 份，尽力而为）。
+        MakeBackup(FilePath);
+
+        // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框。
+        // SaveGuard（P0-4）已接进 WriteToFile 落盘点：语义编辑的文档 emit 指纹
+        // 不等价会抛 SaveGuardRefusedException——恒等回显路径不触发守卫。
+        Encoding usedEncoding;
         try
         {
-            new A2lDocumentWriter().WriteToFile(doc, FilePath);
+            usedEncoding = new A2lDocumentWriter().WriteToFile(doc, FilePath);
+        }
+        catch (SaveGuardRefusedException ex)
+        {
+            _dialog.ShowError("Cannot save", ex.Message);
+            return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _dialog.ShowError("Cannot save", $"Write failed: {ex.Message}");
             return;
         }
+        // 先算"源编码 → 写出编码"的提示，再把状态对齐到实际写出的那份
+        // （评审三轮 ⑥：不回写则状态栏永远停在加载时编码，且每次 Ctrl+S 重弹
+        // 一遍"编码将改变"确认框）。
+        var changeNote = EncodingChangeNote(usedEncoding);
+        AdoptWrittenEncoding(usedEncoding.WebName, doc.SourceHasBom);
+        _loadedStamp = GetStamp(FilePath);
         IsDirty = false;
-        StatusMessage = $"Saved at {DateTime.Now:HH:mm:ss}";
+        StatusMessage = $"Saved at {DateTime.Now:HH:mm:ss}" + changeNote;
     }
 
     [RelayCommand]
@@ -147,6 +197,14 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>Reset to an empty (no-file) state (v0.21 R3).</summary>
     public void NewFile()
     {
+        // 评审 10.3-5：File > New 同属加载类入口——脏文档清空前先问。
+        if (IsDirty && !_dialog.Confirm("a2l-editor",
+                "Document has unsaved changes.\nDiscard them and start a new file?"))
+        {
+            StatusMessage = "New file cancelled: unsaved changes";
+            return;
+        }
+
         FilePath = "";
         RawText = "";
         Title = "a2l-editor — (no file)";
@@ -156,6 +214,8 @@ public partial class MainWindowViewModel : ObservableObject
         ParseErrors.Clear();
         _sourceEncodingWebName = null;
         _sourceHasBom = false;
+        _loadedStamp = null;
+        EncodingDisplay = "";
     }
 
     /// <summary>Save the current text to <paramref name="path"/> and adopt it as the file path.</summary>
@@ -170,30 +230,68 @@ public partial class MainWindowViewModel : ObservableObject
                 "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
-        // S1-fix5a: 重解析产物贴回加载时实测的编码/BOM 形态（必须在 SaveGuard 之前一次贴齐）。
-        var doc = result.Value with { SourceEncoding = _sourceEncodingWebName, SourceHasBom = _sourceHasBom };
-        // S1-T12（spec §9 唯一严重性升级）：存盘前拦截——emit→重解析指纹比对
-        // 不等价就不写盘（宁可误报也不许静默改坏用户文件），差异行进错误窗。
-        if (!SaveGuard.Verify(doc, out var saveGuardDiff))
+
+        // P0-4：目标文件被外部改过（且我们刚从它加载）时同样确认——SaveAs 覆盖既有文件即如此。
+        if (string.Equals(path, FilePath, StringComparison.OrdinalIgnoreCase) && HasExternalChange(path))
         {
-            _dialog.ShowError("Cannot save",
-                "SaveGuard refused to write: emitted output does not match the model.\n" +
-                string.Join("\n", saveGuardDiff));
-            return;
+            if (!_dialog.Confirm("File changed on disk",
+                    "The file was modified outside the editor since it was loaded.\n" +
+                    "Overwrite the external changes anyway?"))
+            {
+                StatusMessage = "Save cancelled: file changed on disk";
+                return;
+            }
         }
-        // v0.21 C5: IO 层抛异常（两分法），GUI 层兜底转成错误对话框
+
+        var doc = result.Value with { SourceEncoding = _sourceEncodingWebName, SourceHasBom = _sourceHasBom };
+
+        // P0-1：源编码 ≠ 将写出的编码时，落盘前显式确认。
+        var plannedEncoding = A2lDocumentWriter.ResolveWriteEncoding(doc.SourceEncoding, doc.SourceHasBom, RawText);
+        if (!SameEncoding(plannedEncoding, _sourceEncodingWebName))
+        {
+            if (!_dialog.Confirm("Encoding will change",
+                    $"The file will be written as {plannedEncoding.WebName.ToUpperInvariant()} " +
+                    $"(loaded as {_sourceEncodingWebName?.ToUpperInvariant()}).\n" +
+                    "The bytes of the whole file will change. Continue?"))
+            {
+                StatusMessage = "Save cancelled: encoding change";
+                return;
+            }
+        }
+
+        // P0-1：覆盖既有文件前留 .bak（保留最近 1 份，尽力而为）。
+        MakeBackup(path);
+
+        Encoding usedEncoding;
         try
         {
-            new A2lDocumentWriter().WriteToFile(doc, path);
+            usedEncoding = new A2lDocumentWriter().WriteToFile(doc, path);
+        }
+        catch (SaveGuardRefusedException ex)
+        {
+            _dialog.ShowError("Cannot save", ex.Message);
+            return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _dialog.ShowError("Cannot save", $"Write failed: {ex.Message}");
             return;
         }
+        var asNote = EncodingChangeNote(usedEncoding);
         FilePath = path;
+        _loadedStamp = GetStamp(path);
         IsDirty = false;
-        StatusMessage = $"Saved as {Path.GetFileName(path)} at {DateTime.Now:HH:mm:ss}";
+        AdoptWrittenEncoding(usedEncoding.WebName, doc.SourceHasBom);
+        StatusMessage = $"Saved as {Path.GetFileName(path)} at {DateTime.Now:HH:mm:ss}" + asNote;
+    }
+
+    /// <summary>落盘成功后把"源编码/源 BOM"状态对齐到实际写出的那份（评审三轮 ⑥）。
+    /// 编码提示（EncodingChangeNote）必须在此之前算好，否则自己把自己比成不变。</summary>
+    private void AdoptWrittenEncoding(string? encodingWebName, bool hasBom)
+    {
+        _sourceEncodingWebName = encodingWebName;
+        _sourceHasBom = hasBom;
+        EncodingDisplay = DescribeEncoding(encodingWebName, hasBom);
     }
 
     /// <summary>v0.21 C4: MAP/ELF 地址对齐（业务逻辑从静态 ApplyMapCommand 下沉）。</summary>
@@ -252,14 +350,18 @@ public partial class MainWindowViewModel : ObservableObject
             }
             else
             {
-                var writer = new A2lDocumentWriter();
-                using var sw = new StringWriter();
-                writer.WriteToString(result.NewDocument, sw);
-                newText = sw.ToString();
+                // 全文件语义重排是保真最低的一档：出文本前先过 SaveGuard 指纹
+                // （评审三轮 ④），不等价就拒绝，不把重排结果灌进编辑器。
+                newText = new A2lDocumentWriter().EmitGuarded(result.NewDocument);
             }
             RawText = newText;
             IsDirty = true;
             StatusMessage = $"MAP applied: {result.UpdatedCount} updated, {result.SkippedCount} skipped";
+            // P1-5（评审 §5.2-4）：逐条清单（对象名 + 旧地址 → 新地址 + 行号）——
+            // 此前 AppliedUpdates 在 GUI 被整个丢掉，无法复核这次到底改了哪些变量。
+            MapApplyReportRequested?.Invoke(new MapApplyReport(
+                BuildApplyRows(doc, result.AppliedUpdates ?? Array.Empty<MapAddressUpdate>()),
+                result.SkippedReasons));
         }
         catch (FileNotFoundException ex)
         {
@@ -268,6 +370,11 @@ public partial class MainWindowViewModel : ObservableObject
         catch (InvalidMapException ex)
         {
             _dialog.ShowError("Apply MAP", ex.Message);
+        }
+        catch (SaveGuardRefusedException ex)
+        {
+            // 语义重排不过指纹自检：一个字也不改，把差异行摊给用户看。
+            _dialog.ShowError("Apply MAP refused", ex.Message);
         }
     }
 
@@ -278,7 +385,9 @@ public partial class MainWindowViewModel : ObservableObject
         return _dialog.Confirm("a2l-editor", "Document has unsaved changes. Close anyway?");
     }
 
-    /// <summary>v0.21 C6: Format = 解析当前文本后语义重排版（未知块逐字保真，B1）。</summary>
+    /// <summary>v0.21 C6: Format = 解析当前文本后语义重排版（未知块逐字保真，B1）。
+    /// 2026-09-27 评审三轮 ④：重排结果走 EmitGuarded——emit 出来的一刻就对指纹，
+    /// 不等价不把半成品灌进缓冲区（这条路上落盘点的 SaveGuard 构造上不会响）。</summary>
     [RelayCommand]
     private void Format()
     {
@@ -289,10 +398,18 @@ public partial class MainWindowViewModel : ObservableObject
             _dialog.ShowError("Format", "Cannot format: document has parse errors.");
             return;
         }
-        var writer = new A2lDocumentWriter();
-        using var sw = new StringWriter();
-        writer.WriteToString(result.Value with { HasSemanticEdits = true }, sw);
-        RawText = sw.ToString();
+        string formatted;
+        try
+        {
+            formatted = new A2lDocumentWriter()
+                .EmitGuarded(result.Value with { HasSemanticEdits = true });
+        }
+        catch (SaveGuardRefusedException ex)
+        {
+            _dialog.ShowError("Format refused", ex.Message);
+            return;
+        }
+        RawText = formatted;
         IsDirty = true;
         StatusMessage = "Formatted";
     }
@@ -351,6 +468,15 @@ public partial class MainWindowViewModel : ObservableObject
     /// <summary>v0.21 C2-2: 异步加载——读取/解析在后台线程，大文件不冻 UI；结果回贴调用上下文。</summary>
     private async Task LoadFromPathAsync(string path)
     {
+        // 评审 10.3-5：加载路径的中央脏文档闸门——File>Open、拖放、Recent Files 三条
+        // 入口都汇到这里，脏文档换文件前一律先问（此前只有窗口 Closing 会问）。
+        if (IsDirty && !_dialog.Confirm("a2l-editor",
+                "Document has unsaved changes.\nDiscard them and open the new file?"))
+        {
+            StatusMessage = "Open cancelled: unsaved changes";
+            return;
+        }
+
         string text;
         string encodingWebName;
         bool hasBom;
@@ -378,6 +504,8 @@ public partial class MainWindowViewModel : ObservableObject
         }
         _sourceEncodingWebName = encodingWebName;
         _sourceHasBom = hasBom;
+        _loadedStamp = GetStamp(path);
+        EncodingDisplay = DescribeEncoding(encodingWebName, hasBom);
         FilePath = path;
         RawText = doc.RawText;
         Title = $"a2l-editor — {Path.GetFileName(path)}";
@@ -413,5 +541,71 @@ public partial class MainWindowViewModel : ObservableObject
     {
         RecentFiles.Clear();
         foreach (var e in _recentStore.Entries) RecentFiles.Add(e);
+    }
+
+    // ====================================================================
+    // P0-1 / P0-4 辅助（2026-09-27 评审）
+    // ====================================================================
+
+    private static (DateTime LastWriteUtc, long Length)? GetStamp(string path)
+    {
+        var fi = new FileInfo(path);
+        return fi.Exists ? (fi.LastWriteTimeUtc, fi.Length) : null;
+    }
+
+    /// <summary>加载后文件被外部改动（INCA/同事/其它工具）→ true。从未加载（stamp 为空）→ false。</summary>
+    private bool HasExternalChange(string path)
+    {
+        if (_loadedStamp is null) return false;
+        var current = GetStamp(path);
+        return current is not null && current != _loadedStamp;
+    }
+
+    /// <summary>P0-1：写盘前留 .bak（保留最近 1 份）。尽力而为——备份失败不阻断保存。</summary>
+    private static void MakeBackup(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Copy(path, path + ".bak", overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 备份是附加保障；磁盘/权限问题时直接保存仍优于拒绝保存。
+        }
+    }
+
+    private static bool SameEncoding(Encoding encoding, string? sourceWebName) =>
+        string.IsNullOrEmpty(sourceWebName) ||
+        string.Equals(encoding.WebName, sourceWebName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>写出编码与源编码不同时，在状态栏带上"源编码 → 写出编码"。</summary>
+    private string EncodingChangeNote(Encoding used) =>
+        SameEncoding(used, _sourceEncodingWebName) || string.IsNullOrEmpty(_sourceEncodingWebName)
+            ? ""
+            : $" — encoding changed: {_sourceEncodingWebName.ToUpperInvariant()} → {used.WebName.ToUpperInvariant()}";
+
+    private static string DescribeEncoding(string? webName, bool hasBom) =>
+        string.IsNullOrEmpty(webName) ? "" : webName.ToUpperInvariant() + (hasBom ? " (BOM)" : "");
+
+    /// <summary>P1-5：把 AppliedUpdates 与应用前的文档合成逐条清单行（旧地址从原文档查）。</summary>
+    private static IReadOnlyList<MapUpdateRow> BuildApplyRows(
+        A2lDocument before, IReadOnlyList<MapAddressUpdate> updates)
+    {
+        var oldByName = new Dictionary<string, (string? Text, ulong? Addr)>(StringComparer.Ordinal);
+        foreach (var m in before.Modules)
+        {
+            foreach (var x in m.Measurements) oldByName.TryAdd(x.Name, (x.EcuAddressText, x.EcuAddress));
+            foreach (var x in m.Characteristics) oldByName.TryAdd(x.Name, (x.EcuAddressText, x.EcuAddress));
+            foreach (var x in m.AxisPts) oldByName.TryAdd(x.Name, (x.EcuAddressText, x.EcuAddress));
+        }
+        return updates.Select(u =>
+        {
+            var (text, addr) = oldByName.TryGetValue(u.ObjectName, out var o) ? o : (null, (ulong?)null);
+            var old = text is { Length: > 0 } ? text
+                : addr is { } a && a != 0 ? "0x" + a.ToString("X")
+                : "(none)";
+            return new MapUpdateRow(u.ObjectName, old, "0x" + u.NewAddress.ToString("X"), u.SourceLines.Start);
+        }).ToList();
     }
 }

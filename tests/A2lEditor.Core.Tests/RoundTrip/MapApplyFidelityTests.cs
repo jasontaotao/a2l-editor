@@ -154,13 +154,15 @@ public class MapApplyFidelityTests
         var emitted = SemanticEmit(editedDoc);
         var lines = emitted.Split('\n').Select(l => l.TrimEnd('\r')).ToArray();
 
-        // 真机书写序：Addr InputQuantity RecordLayout CompuMethod NumberOfAxisPts Lower Upper。
-        // （真机 MaxDiff 槽位未建模——模型往返不携带，同既有冻结裁决。）
-        lines.Should().Contain("      0x2 NO_INPUT_QUANTITY RL1 CM1 5 -10 10");
+        // 真机书写序：Addr InputQuantity RecordLayout [MaxDiff] CompuMethod NumberOfAxisPts Lower Upper。
+        // 2026-09-27 评审 P1-5（§7-1）：MaxDiff 槽位已建模——语义 emit 必须携带
+        //（取代旧的"不建模不携带"冻结裁决，否则编辑入口落地即丢位置项）。
+        lines.Should().Contain("      0x2 NO_INPUT_QUANTITY RL1 0 CM1 5 -10 10");
         lines.Should().Contain("    /end AXIS_PTS");
 
         var reparsed = Parse(emitted).Modules[0].AxisPts.Single(a => a.Name == "A");
         reparsed.EcuAddressText.Should().Be("0x2");
+        reparsed.MaxDiff.Should().Be("0", "MaxDiff 槽位必须随语义 emit 往返");
         reparsed.CompuMethod.Should().Be("CM1");
         reparsed.NumberOfAxisPts.Should().Be(target.NumberOfAxisPts);
         reparsed.LowerLimit.Should().Be(target.LowerLimit);

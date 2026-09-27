@@ -131,6 +131,15 @@ public class PublicSurfaceGuardTests
         // 是 ApplyAddresses → 补丁的输入（对象名 + 新地址 + 原文行区间）。App ApplyMap
         // 与 CLI map update 共用；补丁不可落位时调用方回退语义 emit。
         "A2lEditor.Core.Services.MapTextPatcher", "A2lEditor.Core.Services.MapAddressUpdate",
+        // 2026-09-27 评审 P0-4：SaveGuard 移到 WriteToFile 落盘点后的拒绝异常。
+        "A2lEditor.Core.Serialization.SaveGuardRefusedException",
+        // 2026-09-27 评审 P1-1：可寻址对象块 kind 注册表（关键词/集合选择器/编辑入口）。
+        "A2lEditor.Core.Model.BlockTypes",
+        "A2lEditor.Core.Model.BlockKind",
+        "A2lEditor.Core.Model.BlockKind`1",
+        // 2026-09-27 评审 P1-3：反向索引入口（按地址/单位/换算反查）。
+        "A2lEditor.Core.Services.A2lReverseIndex",
+        "A2lEditor.Core.Services.A2lReverseIndex+ObjectHit",
     };
 
     [Fact]
@@ -161,7 +170,10 @@ public class PublicSurfaceGuardTests
         // AccessSource/A2lObjectCategory/DecodeException/ValueContractFactory——spec §5.2/§5.3）。
         // 100 → 102（S1-T22）：AcquisitionPlan（反查索引）+ AcquisitionRoute（路由位）；
         // AcquisitionSuitability 续形（Routes/Reasons）不新增类型。
-        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(109);
+        typeof(A2lDocument).Assembly.GetExportedTypes().Length.Should().Be(115);
+        // 110 → 115（2026-09-27 评审 P1-1 + P1-3）：BlockTypes/BlockKind/BlockKind<T>
+        //（可寻址对象块 kind 注册表）+ A2lReverseIndex/ObjectHit（反向索引入口）。
+        // 109 → 110（2026-09-27 评审 P0-4）：SaveGuardRefusedException（守卫移到落盘点）。
         // 107 → 109（S1-T25-fix3）：MapTextPatcher/MapAddressUpdate（MAP 应用外科手术补丁）。
         // 102 → 107（S1-T23）：契约快照 5 个（ContractSnapshot/A2lFingerprint/
         // SnapshottedContract/SnapshottedConversion/ContractSnapshotCodec，spec §5.3-5/§5.3-6）。

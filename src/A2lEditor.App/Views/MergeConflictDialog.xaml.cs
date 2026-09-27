@@ -51,6 +51,10 @@ public partial class MergeConflictDialog : Window
             AddBlockDiffs(mod.ModuleName, mod.AxisDescrDiffs);
             AddBlockDiffs(mod.ModuleName, mod.UserRightsDiffs);
             AddBlockDiffs(mod.ModuleName, mod.VersionInfoDiffs);
+            // P0-3：MEMORY_SEGMENT / 模块级未知块 / 模块级 IF_DATA 三路
+            AddBlockDiffs(mod.ModuleName, mod.MemorySegmentDiffList);
+            AddBlockDiffs(mod.ModuleName, mod.UnknownBlockDiffList);
+            AddBlockDiffs(mod.ModuleName, mod.IfDataDiffList);
 
             // MOD_PAR（v0.21 B7: 键带 module 命名空间）
             if (mod.ModParChange is not null)
@@ -62,6 +66,20 @@ public partial class MergeConflictDialog : Window
                     Title = $"MOD_PAR ({mod.ModuleName})",
                     KindLabel = "MODIFIED",
                     Details = $"{mod.ModParChange.OldValue} → {mod.ModParChange.NewValue}",
+                    Accepted = true,
+                });
+            }
+
+            // P0-3：模块注释（MergeModule 以 "{module}:COMMENT" 键门控）
+            if (mod.CommentChange is not null)
+            {
+                _items.Add(new ChangeItem
+                {
+                    Module = mod.ModuleName,
+                    ChangeKey = $"{mod.ModuleName}:COMMENT",
+                    Title = $"MODULE Comment ({mod.ModuleName})",
+                    KindLabel = "MODIFIED",
+                    Details = $"{mod.CommentChange.OldValue} → {mod.CommentChange.NewValue}",
                     Accepted = true,
                 });
             }
@@ -131,7 +149,10 @@ public partial class MergeConflictDialog : Window
               + CountKind(mod.GroupDiffs, DiffKind.Added)
               + CountKind(mod.AxisDescrDiffs, DiffKind.Added)
               + CountKind(mod.UserRightsDiffs, DiffKind.Added)
-              + CountKind(mod.VersionInfoDiffs, DiffKind.Added);
+              + CountKind(mod.VersionInfoDiffs, DiffKind.Added)
+              + CountKind(mod.MemorySegmentDiffList, DiffKind.Added)
+              + CountKind(mod.UnknownBlockDiffList, DiffKind.Added)
+              + CountKind(mod.IfDataDiffList, DiffKind.Added);
         removed = CountKind(mod.MeasurementDiffs, DiffKind.Removed)
                 + CountKind(mod.CharacteristicDiffs, DiffKind.Removed)
                 + CountKind(mod.AxisPtsDiffs, DiffKind.Removed)
@@ -141,7 +162,10 @@ public partial class MergeConflictDialog : Window
                 + CountKind(mod.GroupDiffs, DiffKind.Removed)
                 + CountKind(mod.AxisDescrDiffs, DiffKind.Removed)
                 + CountKind(mod.UserRightsDiffs, DiffKind.Removed)
-                + CountKind(mod.VersionInfoDiffs, DiffKind.Removed);
+                + CountKind(mod.VersionInfoDiffs, DiffKind.Removed)
+                + CountKind(mod.MemorySegmentDiffList, DiffKind.Removed)
+                + CountKind(mod.UnknownBlockDiffList, DiffKind.Removed)
+                + CountKind(mod.IfDataDiffList, DiffKind.Removed);
         modified = CountKind(mod.MeasurementDiffs, DiffKind.Modified)
                  + CountKind(mod.CharacteristicDiffs, DiffKind.Modified)
                  + CountKind(mod.AxisPtsDiffs, DiffKind.Modified)
@@ -151,7 +175,10 @@ public partial class MergeConflictDialog : Window
                  + CountKind(mod.GroupDiffs, DiffKind.Modified)
                  + CountKind(mod.AxisDescrDiffs, DiffKind.Modified)
                  + CountKind(mod.UserRightsDiffs, DiffKind.Modified)
-                 + CountKind(mod.VersionInfoDiffs, DiffKind.Modified);
+                 + CountKind(mod.VersionInfoDiffs, DiffKind.Modified)
+                 + CountKind(mod.MemorySegmentDiffList, DiffKind.Modified)
+                 + CountKind(mod.UnknownBlockDiffList, DiffKind.Modified)
+                 + CountKind(mod.IfDataDiffList, DiffKind.Modified);
     }
 
     private static int CountKind(IReadOnlyList<BlockDiff> diffs, DiffKind kind) =>
