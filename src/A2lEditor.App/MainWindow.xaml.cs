@@ -330,6 +330,12 @@ public partial class MainWindow : Window
         dialog.ShowDialog();
     }
 
+    private void OnGenerateFromElf(object sender, ExecutedRoutedEventArgs e)
+    {
+        var dialog = new Views.GenerateFromElfDialog { Owner = this };
+        dialog.ShowDialog();
+    }
+
     // v0.21 C3: 业务逻辑在 ViewModel；View 只做转发。
     private void OnExportToExcel(object sender, ExecutedRoutedEventArgs e)
         => ViewModel?.ExportToExcelCommand.Execute(null);

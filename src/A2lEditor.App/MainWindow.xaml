@@ -31,6 +31,7 @@
         <CommandBinding Command="{x:Static local:AppCommands.DiffFiles}" Executed="OnDiffFiles" />
         <CommandBinding Command="{x:Static local:AppCommands.ImportFromExcel}" Executed="OnImportFromExcel" />
         <CommandBinding Command="{x:Static local:AppCommands.ExportToExcel}" Executed="OnExportToExcel" />
+        <CommandBinding Command="{x:Static local:AppCommands.GenerateFromElf}" Executed="OnGenerateFromElf" />
     </Window.CommandBindings>
     <Border x:Name="DropTargetBorder" BorderBrush="Transparent" BorderThickness="2" AllowDrop="True">
     <DockPanel>
@@ -83,6 +84,7 @@
                 <MenuItem Header="_Diff Files..." Command="{x:Static local:AppCommands.DiffFiles}" />
                 <MenuItem Header="_Import from Excel..." Command="{x:Static local:AppCommands.ImportFromExcel}" />
                 <MenuItem Header="_Export to Excel..." Command="{x:Static local:AppCommands.ExportToExcel}" />
+                <MenuItem Header="Generate from _ELF..." Command="{x:Static local:AppCommands.GenerateFromElf}" />
             </MenuItem>
             <MenuItem Header="_Help">
                 <MenuItem Header="_About" Command="ApplicationCommands.Help" />

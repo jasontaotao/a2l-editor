@@ -31,4 +31,7 @@ public static class AppCommands
 
     public static readonly RoutedUICommand ExportToExcel =
         new("Export to Excel...", "ExportToExcel", typeof(AppCommands));
+
+    public static readonly RoutedUICommand GenerateFromElf =
+        new("Generate from ELF...", "GenerateFromElf", typeof(AppCommands));
 }
