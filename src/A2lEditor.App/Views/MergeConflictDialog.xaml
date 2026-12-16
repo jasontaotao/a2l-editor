@@ -13,6 +13,14 @@
             <TextBlock x:Name="SummaryBlock" Text="正在加载..." />
         </Border>
 
+        <!-- Bottom bar -->
+        <DockPanel DockPanel.Dock="Bottom" LastChildFill="False">
+            <Button Content="接受所选变更" Click="OnAccept" MinWidth="120" MinHeight="28"
+                    DockPanel.Dock="Left" Margin="0,0,8,0" IsDefault="True" />
+            <Button Content="取消" Click="OnCancel" MinWidth="88" MinHeight="28"
+                    DockPanel.Dock="Right" IsCancel="True" />
+        </DockPanel>
+
         <!-- Change list -->
         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Margin="0,0,0,6">
             <ItemsControl x:Name="ChangeList">
@@ -58,12 +66,6 @@
             </ItemsControl>
         </ScrollViewer>
 
-        <!-- Bottom bar -->
-        <DockPanel DockPanel.Dock="Bottom">
-            <Button Content="接受所选变更" Click="OnAccept" MinWidth="120" MinHeight="28"
-                    DockPanel.Dock="Left" Margin="0,0,8,0" IsDefault="True" />
-            <Button Content="取消" Click="OnCancel" MinWidth="88" MinHeight="28"
-                    DockPanel.Dock="Right" IsCancel="True" />
-        </DockPanel>
+        
     </DockPanel>
 </Window>

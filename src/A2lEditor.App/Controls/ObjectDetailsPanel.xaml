@@ -6,26 +6,46 @@
         <TextBlock DockPanel.Dock="Top" Text="对象详情" FontWeight="Bold" Margin="6,4"/>
         <Border DockPanel.Dock="Bottom" Padding="6,4" BorderBrush="LightGray" BorderThickness="0,1,0,0">
             <StackPanel>
-                <TextBlock Text="raw ↔ physical（RAT_FUNC / COEFFS_LINEAR / IDENTICAL）" Foreground="Gray" Margin="0,2,0,4"/>
-                <StackPanel Orientation="Horizontal" Margin="0,1">
-                    <TextBlock Text="raw（原始值）：" VerticalAlignment="Center"/>
-                    <TextBox x:Name="RawInput" Width="90" Margin="4,0" KeyDown="OnRawEnter"/>
-                    <Button Content="→ 工程值" MinHeight="24" MinWidth="72" Click="OnRawToPhys"/>
-                    <TextBlock x:Name="PhysResult" VerticalAlignment="Center" Margin="8,0" FontWeight="Bold"/>
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Margin="0,1">
-                    <TextBlock Text="phys（工程值）：" VerticalAlignment="Center"/>
-                    <TextBox x:Name="PhysInput" Width="90" Margin="4,0" KeyDown="OnPhysEnter"/>
-                    <Button Content="→ 原始值" MinHeight="24" MinWidth="72" Click="OnPhysToRaw"/>
-                    <TextBlock x:Name="RawResult" VerticalAlignment="Center" Margin="8,0" FontWeight="Bold"/>
-                </StackPanel>
+                <TextBlock Text="raw ↔ physical 换算（RAT_FUNC / COEFFS_LINEAR / IDENTICAL）"
+                           Foreground="Gray" Margin="0,2,0,4" TextWrapping="Wrap"/>
+                <Grid Margin="0,1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="raw：" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <TextBox x:Name="RawInput" Grid.Row="0" Grid.Column="1" Margin="0,0,4,2" KeyDown="OnRawEnter" MinHeight="24"/>
+                    <Button x:Name="RawToPhysButton" Grid.Row="0" Grid.Column="2" Content="→ 工程值" MinHeight="24" MinWidth="72" Padding="4,0" Click="OnRawToPhys"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="phys：" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <TextBox x:Name="PhysInput" Grid.Row="1" Grid.Column="1" Margin="0,0,4,2" KeyDown="OnPhysEnter" MinHeight="24"/>
+                    <Button x:Name="PhysToRawButton" Grid.Row="1" Grid.Column="2" Content="→ 原始值" MinHeight="24" MinWidth="72" Padding="4,0" Click="OnPhysToRaw"/>
+                </Grid>
+                <Grid Margin="0,2,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="工程值结果：" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="PhysResult" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" Margin="4,0" FontWeight="Bold"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="原始值结果：" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="RawResult" Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Margin="4,0" FontWeight="Bold"/>
+                </Grid>
             </StackPanel>
         </Border>
         <ListView x:Name="RowsList">
             <ListView.View>
                 <GridView>
-                    <GridViewColumn Header="字段" DisplayMemberBinding="{Binding Label}" Width="110"/>
-                    <GridViewColumn Header="值" DisplayMemberBinding="{Binding Value}" Width="140"/>
+                    <GridViewColumn Header="字段" DisplayMemberBinding="{Binding Label}" Width="96"/>
+                    <GridViewColumn Header="值" DisplayMemberBinding="{Binding Value}" Width="150"/>
                 </GridView>
             </ListView.View>
         </ListView>

@@ -48,6 +48,12 @@
             </Grid>
         </GroupBox>
 
+        <!-- 底部按钮 -->
+        <DockPanel DockPanel.Dock="Bottom" LastChildFill="False">
+            <Button x:Name="SaveButton" Content="保存为..." Click="OnSave" MinWidth="88" MinHeight="28" DockPanel.Dock="Left" Margin="0,0,8,0" />
+            <Button Content="关闭" Click="OnClose" MinWidth="88" MinHeight="28" DockPanel.Dock="Right" IsCancel="True" />
+        </DockPanel>
+
         <!-- 明细列表 -->
         <Border BorderBrush="#CCC" BorderThickness="1" Margin="0,0,0,8">
             <TextBox x:Name="DetailBox"
@@ -63,10 +69,5 @@
                      Text="" />
         </Border>
 
-        <!-- 底部按钮 -->
-        <DockPanel DockPanel.Dock="Bottom">
-            <Button x:Name="SaveButton" Content="保存为..." Click="OnSave" MinWidth="88" MinHeight="28" DockPanel.Dock="Left" Margin="0,0,8,0" />
-            <Button Content="关闭" Click="OnClose" MinWidth="88" MinHeight="28" DockPanel.Dock="Right" IsCancel="True" />
-        </DockPanel>
     </DockPanel>
 </Window>

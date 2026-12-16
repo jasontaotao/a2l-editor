@@ -112,7 +112,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="280" x:Name="TreeColumn"/>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="260" x:Name="DetailsColumn"/>
+                <ColumnDefinition Width="280" x:Name="DetailsColumn"/>
             </Grid.ColumnDefinitions>
             <TreeView Grid.Column="0" x:Name="ModuleTree"
                       VirtualizingPanel.IsVirtualizing="True"

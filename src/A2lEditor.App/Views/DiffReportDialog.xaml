@@ -49,6 +49,14 @@
             </ListView>
         </Border>
 
+        <!-- Bottom bar -->
+        <DockPanel DockPanel.Dock="Bottom" LastChildFill="False">
+            <Button Content="保存合并结果..." Click="OnSaveMerged" MinWidth="120" MinHeight="28" DockPanel.Dock="Left" Margin="0,0,8,0" />
+            <Button Content="复制报告" Click="OnCopyReport" MinWidth="88" MinHeight="28" DockPanel.Dock="Left" />
+            <Button Content="关闭" Click="OnClose" MinWidth="88" MinHeight="28" DockPanel.Dock="Right" IsCancel="True" />
+        </DockPanel>
+
+
         <!-- Report -->
         <Border BorderBrush="#CCC" BorderThickness="1" Margin="0,0,0,6">
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
@@ -62,11 +70,5 @@
             </ScrollViewer>
         </Border>
 
-        <!-- Bottom bar -->
-        <DockPanel DockPanel.Dock="Bottom">
-            <Button Content="保存合并结果..." Click="OnSaveMerged" MinWidth="120" MinHeight="28" DockPanel.Dock="Left" Margin="0,0,8,0" />
-            <Button Content="复制报告" Click="OnCopyReport" MinWidth="88" MinHeight="28" DockPanel.Dock="Left" />
-            <Button Content="关闭" Click="OnClose" MinWidth="88" MinHeight="28" DockPanel.Dock="Right" IsCancel="True" />
-        </DockPanel>
-    </DockPanel>
+            </DockPanel>
 </Window>
