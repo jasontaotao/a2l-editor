@@ -5,7 +5,7 @@ namespace A2lEditor.Core.Skeleton;
 internal readonly record struct DwarfAttrSpec(uint Attr, uint Form, long? ImplicitConst = null);
 internal sealed record DwarfAbbrev(uint Code, uint Tag, bool HasChildren, IReadOnlyList<DwarfAttrSpec> Attrs);
 internal sealed record DwarfDie(uint Code, uint Tag, DwarfAbbrev Abbrev,
-    IReadOnlyList<(uint Attr, uint Form, long Value)> Attrs, int Depth);
+    IReadOnlyList<(uint Attr, uint Form, long Value)> Attrs, int Depth, int Offset);
 internal sealed record DwarfUnit(int Offset, int End, int AbbrevOffset, int AddrSize, IReadOnlyList<DwarfDie> Dies);
 
 internal static class ElfDwarfReader
@@ -106,6 +106,7 @@ internal static class ElfDwarfReader
             {
                 if (++guard > MaxDiesPerUnit)
                     return null;
+                var dieOffset = p; // DIE 的 abbrev code 首字节在 info 内的绝对偏移，供 DW_FORM_ref4 查找目标 DIE
                 if (!TryReadUleb(info, end, ref p, out var code))
                     return null;
                 if (code == 0)
@@ -130,7 +131,7 @@ internal static class ElfDwarfReader
                     attrs.Add((spec.Attr, spec.Form, value));
                     p = next;
                 }
-                dies.Add(new DwarfDie(code, abrv.Tag, abrv, attrs, depth));
+                dies.Add(new DwarfDie(code, abrv.Tag, abrv, attrs, depth, dieOffset));
                 if (abrv.HasChildren)
                     depth++;
             }
