@@ -30,11 +30,11 @@ public partial class MainWindowViewModel : ObservableObject
     private (DateTime LastWriteUtc, long Length)? _loadedStamp;
 
     [ObservableProperty] private string _filePath = "";
-    [ObservableProperty] private string _title = "a2l-editor — (no file)";
+    [ObservableProperty] private string _title = "a2l-editor — 未打开文件";
     [ObservableProperty] private string _rawText = "";
     [ObservableProperty] private bool _isDirty;
     [ObservableProperty] private string _moduleSummary = "";
-    [ObservableProperty] private string _statusMessage = "Ready";
+    [ObservableProperty] private string _statusMessage = "就绪";
     // P0-1（评审 §5.1）：状态栏编码显示——检测做了、转码也发生过，但此前 UI 上一处都不说。
     [ObservableProperty] private string _encodingDisplay = "";
 
@@ -44,7 +44,7 @@ public partial class MainWindowViewModel : ObservableObject
 
     public event Action<int>? NavigateToLineRequested;
 
-    /// <summary>P1-5（评审 §5.2-4）：Apply MAP 后的逐条清单——由 MainWindow 弹对话框显示。</summary>
+    /// <summary>P1-5（评审 §5.2-4）：应用 MAP 后的逐条清单——由 MainWindow 弹对话框显示。</summary>
     public event Action<MapApplyReport>? MapApplyReportRequested;
 
     /// <summary>True when a file path is set (used to gate Save As / file-scoped commands).</summary>
@@ -86,19 +86,19 @@ public partial class MainWindowViewModel : ObservableObject
         UpdateParseErrors(result);
         if (result.HasFatalErrors || result.Value is null)
         {
-            _dialog.ShowError("Cannot save",
-                "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
+            _dialog.ShowError("无法保存",
+                "解析失败：\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
 
         // P0-4：外部改动检测——加载后被其它工具改过的文件，覆盖前显式确认。
         if (HasExternalChange(FilePath))
         {
-            if (!_dialog.Confirm("File changed on disk",
-                    "The file was modified outside the editor since it was loaded.\n" +
-                    "Overwrite the external changes anyway?"))
+            if (!_dialog.Confirm("文件已被外部修改",
+                    "文件在加载之后被编辑器外部的程序修改过。\n" +
+                    "仍要覆盖外部修改吗？"))
             {
-                StatusMessage = "Save cancelled: file changed on disk";
+                StatusMessage = "已取消保存：文件在磁盘上被修改";
                 return;
             }
         }
@@ -110,12 +110,12 @@ public partial class MainWindowViewModel : ObservableObject
         var plannedEncoding = A2lDocumentWriter.ResolveWriteEncoding(doc.SourceEncoding, doc.SourceHasBom, RawText);
         if (!SameEncoding(plannedEncoding, _sourceEncodingWebName))
         {
-            if (!_dialog.Confirm("Encoding will change",
-                    $"The file will be written as {plannedEncoding.WebName.ToUpperInvariant()} " +
-                    $"(loaded as {_sourceEncodingWebName?.ToUpperInvariant()}).\n" +
-                    "The bytes of the whole file will change. Continue?"))
+            if (!_dialog.Confirm("编码将发生变化",
+                    $"文件将按 {plannedEncoding.WebName.ToUpperInvariant()} 写出" +
+                    $"（加载时为 {_sourceEncodingWebName?.ToUpperInvariant()}）。\n" +
+                    "整个文件的字节都会改变，是否继续？"))
             {
-                StatusMessage = "Save cancelled: encoding change";
+                StatusMessage = "已取消保存：编码变更";
                 return;
             }
         }
@@ -133,12 +133,12 @@ public partial class MainWindowViewModel : ObservableObject
         }
         catch (SaveGuardRefusedException ex)
         {
-            _dialog.ShowError("Cannot save", ex.Message);
+            _dialog.ShowError("无法保存", ex.Message);
             return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _dialog.ShowError("Cannot save", $"Write failed: {ex.Message}");
+            _dialog.ShowError("无法保存", $"写入失败：{ex.Message}");
             return;
         }
         // 先算"源编码 → 写出编码"的提示，再把状态对齐到实际写出的那份
@@ -148,7 +148,7 @@ public partial class MainWindowViewModel : ObservableObject
         AdoptWrittenEncoding(usedEncoding.WebName, doc.SourceHasBom);
         _loadedStamp = GetStamp(FilePath);
         IsDirty = false;
-        StatusMessage = $"Saved at {DateTime.Now:HH:mm:ss}" + changeNote;
+        StatusMessage = $"已保存（{DateTime.Now:HH:mm:ss}）" + changeNote;
     }
 
     [RelayCommand]
@@ -165,7 +165,7 @@ public partial class MainWindowViewModel : ObservableObject
         if (string.IsNullOrEmpty(path)) return;
         if (!File.Exists(path))
         {
-            _dialog.ShowError("Cannot open recent file", $"File not found: {path}");
+            _dialog.ShowError("无法打开最近文件", $"文件不存在：{path}");
             try
             {
                 _recentStore.Remove(path);
@@ -173,7 +173,7 @@ public partial class MainWindowViewModel : ObservableObject
             }
             catch (RecentFilesStoreException ex)
             {
-                RecentFilesStatusMessage = $"Failed to update recent files: {ex.Message}";
+                RecentFilesStatusMessage = $"更新最近文件失败：{ex.Message}";
             }
             return;
         }
@@ -190,7 +190,7 @@ public partial class MainWindowViewModel : ObservableObject
         }
         catch (RecentFilesStoreException ex)
         {
-            RecentFilesStatusMessage = $"Failed to clear recent files: {ex.Message}";
+            RecentFilesStatusMessage = $"清空最近文件失败：{ex.Message}";
         }
     }
 
@@ -199,18 +199,18 @@ public partial class MainWindowViewModel : ObservableObject
     {
         // 评审 10.3-5：File > New 同属加载类入口——脏文档清空前先问。
         if (IsDirty && !_dialog.Confirm("a2l-editor",
-                "Document has unsaved changes.\nDiscard them and start a new file?"))
+                "文档有未保存的更改。\n要丢弃更改并新建文件吗？"))
         {
-            StatusMessage = "New file cancelled: unsaved changes";
+            StatusMessage = "已取消新建：有未保存的更改";
             return;
         }
 
         FilePath = "";
         RawText = "";
-        Title = "a2l-editor — (no file)";
+        Title = "a2l-editor — 未打开文件";
         IsDirty = false;
         ModuleSummary = "";
-        StatusMessage = "New file";
+        StatusMessage = "已新建文件";
         ParseErrors.Clear();
         _sourceEncodingWebName = null;
         _sourceHasBom = false;
@@ -226,19 +226,19 @@ public partial class MainWindowViewModel : ObservableObject
         UpdateParseErrors(result);
         if (result.HasFatalErrors || result.Value is null)
         {
-            _dialog.ShowError("Cannot save",
-                "Parse failed:\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
+            _dialog.ShowError("无法保存",
+                "解析失败：\n" + string.Join("\n", result.Errors.Select(e => e.Message)));
             return;
         }
 
         // P0-4：目标文件被外部改过（且我们刚从它加载）时同样确认——SaveAs 覆盖既有文件即如此。
         if (string.Equals(path, FilePath, StringComparison.OrdinalIgnoreCase) && HasExternalChange(path))
         {
-            if (!_dialog.Confirm("File changed on disk",
-                    "The file was modified outside the editor since it was loaded.\n" +
-                    "Overwrite the external changes anyway?"))
+            if (!_dialog.Confirm("文件已被外部修改",
+                    "文件在加载之后被编辑器外部的程序修改过。\n" +
+                    "仍要覆盖外部修改吗？"))
             {
-                StatusMessage = "Save cancelled: file changed on disk";
+                StatusMessage = "已取消保存：文件在磁盘上被修改";
                 return;
             }
         }
@@ -249,12 +249,12 @@ public partial class MainWindowViewModel : ObservableObject
         var plannedEncoding = A2lDocumentWriter.ResolveWriteEncoding(doc.SourceEncoding, doc.SourceHasBom, RawText);
         if (!SameEncoding(plannedEncoding, _sourceEncodingWebName))
         {
-            if (!_dialog.Confirm("Encoding will change",
-                    $"The file will be written as {plannedEncoding.WebName.ToUpperInvariant()} " +
-                    $"(loaded as {_sourceEncodingWebName?.ToUpperInvariant()}).\n" +
-                    "The bytes of the whole file will change. Continue?"))
+            if (!_dialog.Confirm("编码将发生变化",
+                    $"文件将按 {plannedEncoding.WebName.ToUpperInvariant()} 写出" +
+                    $"（加载时为 {_sourceEncodingWebName?.ToUpperInvariant()}）。\n" +
+                    "整个文件的字节都会改变，是否继续？"))
             {
-                StatusMessage = "Save cancelled: encoding change";
+                StatusMessage = "已取消保存：编码变更";
                 return;
             }
         }
@@ -269,12 +269,12 @@ public partial class MainWindowViewModel : ObservableObject
         }
         catch (SaveGuardRefusedException ex)
         {
-            _dialog.ShowError("Cannot save", ex.Message);
+            _dialog.ShowError("无法保存", ex.Message);
             return;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            _dialog.ShowError("Cannot save", $"Write failed: {ex.Message}");
+            _dialog.ShowError("无法保存", $"写入失败：{ex.Message}");
             return;
         }
         var asNote = EncodingChangeNote(usedEncoding);
@@ -282,7 +282,7 @@ public partial class MainWindowViewModel : ObservableObject
         _loadedStamp = GetStamp(path);
         IsDirty = false;
         AdoptWrittenEncoding(usedEncoding.WebName, doc.SourceHasBom);
-        StatusMessage = $"Saved as {Path.GetFileName(path)} at {DateTime.Now:HH:mm:ss}" + asNote;
+        StatusMessage = $"已另存为 {Path.GetFileName(path)}（{DateTime.Now:HH:mm:ss}）" + asNote;
     }
 
     /// <summary>落盘成功后把"源编码/源 BOM"状态对齐到实际写出的那份（评审三轮 ⑥）。
@@ -300,13 +300,13 @@ public partial class MainWindowViewModel : ObservableObject
     {
         if (string.IsNullOrEmpty(RawText))
         {
-            _dialog.ShowError("Apply MAP", "Apply MAP requires an open document.");
+            _dialog.ShowError("应用 MAP", "应用 MAP 需要先打开一个文档。");
             return;
         }
         var parseResult = Asap131Parser.ParseText(RawText);
         if (parseResult.HasFatalErrors || parseResult.Value is null)
         {
-            _dialog.ShowError("Apply MAP", "Cannot apply MAP: current document has parse errors.");
+            _dialog.ShowError("应用 MAP", "无法应用 MAP：当前文档存在解析错误。");
             return;
         }
         var doc = parseResult.Value;
@@ -317,11 +317,11 @@ public partial class MainWindowViewModel : ObservableObject
         {
             var symbols = _mapService.LoadMapSymbols(mapPath);
             var report = _mapService.ValidateCoverage(symbols, doc);
-            var message = $"Matched: {report.MatchedInA2l}/{report.TotalMapSymbols}\n" +
-                          $"Missing from .a2l: {report.MissingFromA2l}\n" +
-                          $"Extra in .a2l: {report.ExtraInA2l.Count}\n\n" +
-                          "Apply these updates?";
-            if (!_dialog.Confirm("Apply MAP", message)) return;
+            var message = $"已匹配：{report.MatchedInA2l}/{report.TotalMapSymbols}\n" +
+                          $"仅存在于 MAP：{report.MissingFromA2l}\n" +
+                          $"仅存在于 A2L：{report.ExtraInA2l.Count}\n\n" +
+                          "是否应用这些更新？";
+            if (!_dialog.Confirm("应用 MAP", message)) return;
 
             var result = _mapService.ApplyAddresses(doc, symbols, new MapApplyOptions(false, false, null));
             if (result.NewDocument is null) return;
@@ -329,7 +329,7 @@ public partial class MainWindowViewModel : ObservableObject
             // S1-T25-fix3（defect C）："看起来成功其实啥也没改"必须明示。
             if (result.UpdatedCount == 0)
             {
-                StatusMessage = $"MAP applied: 0 updated, {result.SkippedCount} skipped";
+                StatusMessage = $"MAP 已应用：更新 0 项，跳过 {result.SkippedCount} 项";
                 return;
             }
 
@@ -356,7 +356,7 @@ public partial class MainWindowViewModel : ObservableObject
             }
             RawText = newText;
             IsDirty = true;
-            StatusMessage = $"MAP applied: {result.UpdatedCount} updated, {result.SkippedCount} skipped";
+            StatusMessage = $"MAP 已应用：更新 {result.UpdatedCount} 项，跳过 {result.SkippedCount} 项";
             // P1-5（评审 §5.2-4）：逐条清单（对象名 + 旧地址 → 新地址 + 行号）——
             // 此前 AppliedUpdates 在 GUI 被整个丢掉，无法复核这次到底改了哪些变量。
             MapApplyReportRequested?.Invoke(new MapApplyReport(
@@ -365,16 +365,16 @@ public partial class MainWindowViewModel : ObservableObject
         }
         catch (FileNotFoundException ex)
         {
-            _dialog.ShowError("Apply MAP", $"MAP file not found: {ex.FileName}");
+            _dialog.ShowError("应用 MAP", $"MAP 文件不存在：{ex.FileName}");
         }
         catch (InvalidMapException ex)
         {
-            _dialog.ShowError("Apply MAP", ex.Message);
+            _dialog.ShowError("应用 MAP", ex.Message);
         }
         catch (SaveGuardRefusedException ex)
         {
             // 语义重排不过指纹自检：一个字也不改，把差异行摊给用户看。
-            _dialog.ShowError("Apply MAP refused", ex.Message);
+            _dialog.ShowError("应用 MAP 被拒绝", ex.Message);
         }
     }
 
@@ -382,7 +382,7 @@ public partial class MainWindowViewModel : ObservableObject
     public bool ConfirmClose()
     {
         if (!IsDirty) return true;
-        return _dialog.Confirm("a2l-editor", "Document has unsaved changes. Close anyway?");
+        return _dialog.Confirm("a2l-editor", "文档有未保存的更改，仍要关闭吗？");
     }
 
     /// <summary>v0.21 C6: Format = 解析当前文本后语义重排版（未知块逐字保真，B1）。
@@ -395,7 +395,7 @@ public partial class MainWindowViewModel : ObservableObject
         var result = Asap131Parser.ParseText(RawText);
         if (result.HasFatalErrors || result.Value is null)
         {
-            _dialog.ShowError("Format", "Cannot format: document has parse errors.");
+            _dialog.ShowError("格式化", "无法格式化：当前文档存在解析错误。");
             return;
         }
         string formatted;
@@ -406,12 +406,12 @@ public partial class MainWindowViewModel : ObservableObject
         }
         catch (SaveGuardRefusedException ex)
         {
-            _dialog.ShowError("Format refused", ex.Message);
+            _dialog.ShowError("格式化被拒绝", ex.Message);
             return;
         }
         RawText = formatted;
         IsDirty = true;
-        StatusMessage = "Formatted";
+        StatusMessage = "已格式化";
     }
 
     /// <summary>Re-run semantic validation over the current text and surface findings in the error list.</summary>
@@ -425,7 +425,7 @@ public partial class MainWindowViewModel : ObservableObject
         }
         var errors = new A2lValidator().Validate(result.Value);
         SetParseErrors(errors);
-        StatusMessage = $"Validated: {errors.Count} issue(s)";
+        StatusMessage = $"校验完成：{errors.Count} 个问题";
     }
 
     /// <summary>Prompt for a Save-As destination via the dialog service. Returns null if cancelled.</summary>
@@ -443,7 +443,7 @@ public partial class MainWindowViewModel : ObservableObject
     {
         if (string.IsNullOrEmpty(RawText))
         {
-            _dialog.ShowError("Export to Excel", "No document open. Open an .a2l file first.");
+            _dialog.ShowError("导出到 Excel", "尚未打开文档，请先打开 .a2l 文件。");
             return;
         }
         var path = _dialog.SaveExcelFile("signals.xlsx");
@@ -453,15 +453,15 @@ public partial class MainWindowViewModel : ObservableObject
             var parseResult = Asap131Parser.ParseText(RawText);
             if (parseResult.HasFatalErrors || parseResult.Value is null)
             {
-                _dialog.ShowError("Export to Excel", "Cannot export: document has parse errors.");
+                _dialog.ShowError("导出到 Excel", "无法导出：当前文档存在解析错误。");
                 return;
             }
             new A2lExcelExporter().Export(parseResult.Value, path);
-            StatusMessage = $"Exported to: {Path.GetFileName(path)}";
+            StatusMessage = $"已导出到：{Path.GetFileName(path)}";
         }
         catch (Exception ex)
         {
-            _dialog.ShowError("Export to Excel", $"Export error: {ex.Message}");
+            _dialog.ShowError("导出到 Excel", $"导出失败：{ex.Message}");
         }
     }
 
@@ -471,9 +471,9 @@ public partial class MainWindowViewModel : ObservableObject
         // 评审 10.3-5：加载路径的中央脏文档闸门——File>Open、拖放、Recent Files 三条
         // 入口都汇到这里，脏文档换文件前一律先问（此前只有窗口 Closing 会问）。
         if (IsDirty && !_dialog.Confirm("a2l-editor",
-                "Document has unsaved changes.\nDiscard them and open the new file?"))
+                "文档有未保存的更改。\n要丢弃更改并打开新文件吗？"))
         {
-            StatusMessage = "Open cancelled: unsaved changes";
+            StatusMessage = "已取消打开：有未保存的更改";
             return;
         }
 
@@ -489,7 +489,7 @@ public partial class MainWindowViewModel : ObservableObject
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 评审修复 I-2：IO 异常不能被 AsyncRelayCommand 静默吞掉——经对话框上报。
-            _dialog.ShowError("Cannot open file", ex.Message);
+            _dialog.ShowError("无法打开文件", ex.Message);
             return;
         }
         var doc = result.Value is null
@@ -498,8 +498,8 @@ public partial class MainWindowViewModel : ObservableObject
         UpdateParseErrors(result);
         if (result.HasFatalErrors || doc is null)
         {
-            _dialog.ShowError("Parse failed", string.Join("\n",
-                result.Errors.Select(e => $"L{e.Line}: {e.Message}")));
+            _dialog.ShowError("解析失败", string.Join("\n",
+                result.Errors.Select(e => $"第 {e.Line} 行：{e.Message}")));
             return;
         }
         _sourceEncodingWebName = encodingWebName;
@@ -511,8 +511,8 @@ public partial class MainWindowViewModel : ObservableObject
         Title = $"a2l-editor — {Path.GetFileName(path)}";
         IsDirty = false;
         var total = doc.Modules.Sum(m => m.Measurements.Count + m.Characteristics.Count);
-        ModuleSummary = $"Modules: {doc.Modules.Count}, signals: {total}";
-        StatusMessage = $"Parsed {doc.SourceLineCount} lines, {result.Errors.Count} warnings";
+        ModuleSummary = $"模块：{doc.Modules.Count}，信号：{total}";
+        StatusMessage = $"已解析 {doc.SourceLineCount} 行，{result.Errors.Count} 条警告";
 
         try
         {
@@ -521,7 +521,7 @@ public partial class MainWindowViewModel : ObservableObject
         }
         catch (RecentFilesStoreException ex)
         {
-            RecentFilesStatusMessage = $"Failed to save recent file: {ex.Message}";
+            RecentFilesStatusMessage = $"保存最近文件失败：{ex.Message}";
         }
     }
 
@@ -583,7 +583,7 @@ public partial class MainWindowViewModel : ObservableObject
     private string EncodingChangeNote(Encoding used) =>
         SameEncoding(used, _sourceEncodingWebName) || string.IsNullOrEmpty(_sourceEncodingWebName)
             ? ""
-            : $" — encoding changed: {_sourceEncodingWebName.ToUpperInvariant()} → {used.WebName.ToUpperInvariant()}";
+            : $" — 编码已变：{_sourceEncodingWebName.ToUpperInvariant()} → {used.WebName.ToUpperInvariant()}";
 
     private static string DescribeEncoding(string? webName, bool hasBom) =>
         string.IsNullOrEmpty(webName) ? "" : webName.ToUpperInvariant() + (hasBom ? " (BOM)" : "");
@@ -604,7 +604,7 @@ public partial class MainWindowViewModel : ObservableObject
             var (text, addr) = oldByName.TryGetValue(u.ObjectName, out var o) ? o : (null, (ulong?)null);
             var old = text is { Length: > 0 } ? text
                 : addr is { } a && a != 0 ? "0x" + a.ToString("X")
-                : "(none)";
+                : "(无)";
             return new MapUpdateRow(u.ObjectName, old, "0x" + u.NewAddress.ToString("X"), u.SourceLines.Start);
         }).ToList();
     }

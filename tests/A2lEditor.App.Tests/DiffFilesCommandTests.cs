@@ -22,8 +22,8 @@ public class DiffFilesCommandTests
 
         var text = DiffReportDialog.FormatReport(report);
 
-        text.Should().Contain("Summary:");
-        text.Should().Contain("all blocks unchanged");
+        text.Should().Contain("汇总：");
+        text.Should().Contain("所有块均未变化");
     }
 
     [Fact]
@@ -50,8 +50,8 @@ public class DiffFilesCommandTests
         var text = DiffReportDialog.FormatReport(report);
 
         text.Should().Contain("f1.a2l ↔ f2.a2l");
-        text.Should().Contain("[MODULE] M1 — Modified");
-        text.Should().Contain("MEASUREMENT V — Added");
-        text.Should().Contain("Summary: 1 Added");
+        text.Should().Contain("[MODULE] M1 — 修改");
+        text.Should().Contain("MEASUREMENT V — 新增");
+        text.Should().Contain("汇总：新增 1");
     }
 }

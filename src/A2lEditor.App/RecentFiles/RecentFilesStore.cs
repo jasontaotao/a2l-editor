@@ -74,7 +74,7 @@ public sealed class RecentFilesStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new RecentFilesStoreException(
-                $"Failed to save recent files to {_path}", ex);
+                $"无法写入 {_path}", ex);
         }
     }
 
@@ -94,7 +94,7 @@ public sealed class RecentFilesStore
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new RecentFilesStoreException(
-                $"Failed to load recent files from {_path}", ex);
+                $"无法读取 {_path}", ex);
         }
     }
 

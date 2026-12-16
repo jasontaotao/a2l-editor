@@ -20,7 +20,7 @@ public sealed class WpfDialogService : IDialogService
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "ASAP2 files|*.a2l|All files|*.*"
+            Filter = "ASAP2 文件（*.a2l）|*.a2l|所有文件|*.*"
         };
         return dlg.ShowDialog() == true ? dlg.FileName : null;
     }
@@ -30,7 +30,7 @@ public sealed class WpfDialogService : IDialogService
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
             FileName = defaultName,
-            Filter = "ASAP2 files|*.a2l"
+            Filter = "ASAP2 文件（*.a2l）|*.a2l"
         };
         return dlg.ShowDialog() == true ? dlg.FileName : null;
     }
@@ -43,7 +43,7 @@ public sealed class WpfDialogService : IDialogService
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
             FileName = defaultName,
-            Filter = "Excel files|*.xlsx|All files|*.*"
+            Filter = "Excel 文件（*.xlsx）|*.xlsx|所有文件|*.*"
         };
         return dlg.ShowDialog() == true ? dlg.FileName : null;
     }
@@ -52,8 +52,8 @@ public sealed class WpfDialogService : IDialogService
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "MAP or ELF files|*.map;*.elf|All files|*.*",
-            Title = "Select MAP or ELF file"
+            Filter = "MAP 或 ELF 文件（*.map;*.elf）|*.map;*.elf|所有文件|*.*",
+            Title = "选择 MAP 或 ELF 文件"
         };
         return dlg.ShowDialog() == true ? dlg.FileName : null;
     }

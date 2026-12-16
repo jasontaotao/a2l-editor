@@ -3,20 +3,20 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- P1-2（评审 §5）：属性/详情面板——选中树行后显示类型/地址/换算/限值/权限 -->
     <DockPanel>
-        <TextBlock DockPanel.Dock="Top" Text="Details" FontWeight="Bold" Margin="6,4"/>
+        <TextBlock DockPanel.Dock="Top" Text="对象详情" FontWeight="Bold" Margin="6,4"/>
         <Border DockPanel.Dock="Bottom" Padding="6,4" BorderBrush="LightGray" BorderThickness="0,1,0,0">
             <StackPanel>
-                <TextBlock Text="raw ↔ physical (RAT_FUNC / IDENTICAL)" Foreground="Gray" Margin="0,2,0,4"/>
+                <TextBlock Text="raw ↔ physical（RAT_FUNC / COEFFS_LINEAR / IDENTICAL）" Foreground="Gray" Margin="0,2,0,4"/>
                 <StackPanel Orientation="Horizontal" Margin="0,1">
-                    <TextBlock Text="raw:" VerticalAlignment="Center"/>
+                    <TextBlock Text="raw（原始值）：" VerticalAlignment="Center"/>
                     <TextBox x:Name="RawInput" Width="90" Margin="4,0" KeyDown="OnRawEnter"/>
-                    <Button Content="→ phys" Click="OnRawToPhys"/>
+                    <Button Content="→ 工程值" MinHeight="24" MinWidth="72" Click="OnRawToPhys"/>
                     <TextBlock x:Name="PhysResult" VerticalAlignment="Center" Margin="8,0" FontWeight="Bold"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="0,1">
-                    <TextBlock Text="phys:" VerticalAlignment="Center"/>
+                    <TextBlock Text="phys（工程值）：" VerticalAlignment="Center"/>
                     <TextBox x:Name="PhysInput" Width="90" Margin="4,0" KeyDown="OnPhysEnter"/>
-                    <Button Content="→ raw" Click="OnPhysToRaw"/>
+                    <Button Content="→ 原始值" MinHeight="24" MinWidth="72" Click="OnPhysToRaw"/>
                     <TextBlock x:Name="RawResult" VerticalAlignment="Center" Margin="8,0" FontWeight="Bold"/>
                 </StackPanel>
             </StackPanel>
@@ -24,8 +24,8 @@
         <ListView x:Name="RowsList">
             <ListView.View>
                 <GridView>
-                    <GridViewColumn Header="Field" DisplayMemberBinding="{Binding Label}" Width="110"/>
-                    <GridViewColumn Header="Value" DisplayMemberBinding="{Binding Value}" Width="140"/>
+                    <GridViewColumn Header="字段" DisplayMemberBinding="{Binding Label}" Width="110"/>
+                    <GridViewColumn Header="值" DisplayMemberBinding="{Binding Value}" Width="140"/>
                 </GridView>
             </ListView.View>
         </ListView>

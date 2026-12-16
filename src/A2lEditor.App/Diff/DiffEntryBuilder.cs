@@ -25,12 +25,22 @@ public static class DiffEntryBuilder
             return (null, 0);
         }
 
+        /// <summary>界面显示用的中文变更类型（Kind 保持英文内部码，供 PreferJump/过滤逻辑使用）。</summary>
+        public string KindDisplay => Kind switch
+        {
+            "Added" => "新增",
+            "Removed" => "删除",
+            "Modified" => "修改",
+            _ => Kind,
+        };
+
         public bool Matches(string? filter) =>
             string.IsNullOrWhiteSpace(filter)
             || Module.Contains(filter, StringComparison.OrdinalIgnoreCase)
             || BlockType.Contains(filter, StringComparison.OrdinalIgnoreCase)
             || BlockName.Contains(filter, StringComparison.OrdinalIgnoreCase)
-            || Kind.Contains(filter, StringComparison.OrdinalIgnoreCase);
+            || Kind.Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || KindDisplay.Contains(filter, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>把报告展开成条目行（只收 Added/Removed/Modified；Unchanged 不入列）。</summary>

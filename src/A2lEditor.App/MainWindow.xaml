@@ -36,13 +36,13 @@
     <Border x:Name="DropTargetBorder" BorderBrush="Transparent" BorderThickness="2" AllowDrop="True">
     <DockPanel>
         <Menu x:Name="MainMenu" DockPanel.Dock="Top">
-            <MenuItem Header="_File">
-                <MenuItem Header="_New" Command="ApplicationCommands.New" />
-                <MenuItem Header="_Open..." Command="ApplicationCommands.Open" InputGestureText="Ctrl+O" />
-                <MenuItem Header="_Save" Command="ApplicationCommands.Save" InputGestureText="Ctrl+S" />
-                <MenuItem Header="Save _As..." Command="ApplicationCommands.SaveAs" />
+            <MenuItem Header="文件(_F)">
+                <MenuItem Header="新建(_N)" Command="ApplicationCommands.New" />
+                <MenuItem Header="打开(_O)..." Command="ApplicationCommands.Open" InputGestureText="Ctrl+O" />
+                <MenuItem Header="保存(_S)" Command="ApplicationCommands.Save" InputGestureText="Ctrl+S" />
+                <MenuItem Header="另存为(_A)..." Command="ApplicationCommands.SaveAs" />
                 <Separator />
-                <MenuItem Header="_Recent Files" Name="RecentFilesMenu" ItemsSource="{Binding RecentFiles}">
+                <MenuItem Header="最近打开(_R)" Name="RecentFilesMenu" ItemsSource="{Binding RecentFiles}">
                     <MenuItem.ItemContainerStyle>
                         <Style TargetType="MenuItem">
                             <Setter Property="Header" Value="{Binding FullPath}"/>
@@ -53,55 +53,55 @@
                         </Style>
                     </MenuItem.ItemContainerStyle>
                 </MenuItem>
-                <MenuItem Header="_Clear Recent" Command="{Binding ClearRecentCommand}" />
+                <MenuItem Header="清除最近记录(_C)" Command="{Binding ClearRecentCommand}" />
                 <Separator />
-                <MenuItem Header="E_xit" Command="{x:Static local:AppCommands.ExitFile}" />
+                <MenuItem Header="退出(_X)" Command="{x:Static local:AppCommands.ExitFile}" />
             </MenuItem>
-            <MenuItem Header="_Edit">
-                <MenuItem Header="_Undo" Command="ApplicationCommands.Undo" InputGestureText="Ctrl+Z" />
-                <MenuItem Header="_Redo" Command="ApplicationCommands.Redo" InputGestureText="Ctrl+Y" />
+            <MenuItem Header="编辑(_E)">
+                <MenuItem Header="撤销(_U)" Command="ApplicationCommands.Undo" InputGestureText="Ctrl+Z" />
+                <MenuItem Header="重做(_R)" Command="ApplicationCommands.Redo" InputGestureText="Ctrl+Y" />
                 <Separator />
-                <MenuItem Header="Cu_t" Command="ApplicationCommands.Cut" InputGestureText="Ctrl+X" />
-                <MenuItem Header="_Copy" Command="ApplicationCommands.Copy" InputGestureText="Ctrl+C" />
-                <MenuItem Header="_Paste" Command="ApplicationCommands.Paste" InputGestureText="Ctrl+V" />
+                <MenuItem Header="剪切(_T)" Command="ApplicationCommands.Cut" InputGestureText="Ctrl+X" />
+                <MenuItem Header="复制(_C)" Command="ApplicationCommands.Copy" InputGestureText="Ctrl+C" />
+                <MenuItem Header="粘贴(_P)" Command="ApplicationCommands.Paste" InputGestureText="Ctrl+V" />
                 <Separator />
-                <MenuItem Header="_Find..." Command="ApplicationCommands.Find" InputGestureText="Ctrl+F" />
+                <MenuItem Header="查找(_F)..." Command="ApplicationCommands.Find" InputGestureText="Ctrl+F" />
             </MenuItem>
-            <MenuItem Header="_View">
-                <MenuItem Header="Zoom _In" Command="NavigationCommands.IncreaseZoom" InputGestureText="Ctrl++" />
-                <MenuItem Header="Zoom _Out" Command="NavigationCommands.DecreaseZoom" InputGestureText="Ctrl+-" />
-                <MenuItem Header="_Reset Zoom" Command="{x:Static local:AppCommands.ResetZoom}" InputGestureText="Ctrl+0" />
+            <MenuItem Header="视图(_V)">
+                <MenuItem Header="放大(_I)" Command="NavigationCommands.IncreaseZoom" InputGestureText="Ctrl++" />
+                <MenuItem Header="缩小(_O)" Command="NavigationCommands.DecreaseZoom" InputGestureText="Ctrl+-" />
+                <MenuItem Header="重置缩放(_R)" Command="{x:Static local:AppCommands.ResetZoom}" InputGestureText="Ctrl+0" />
                 <Separator />
-                <MenuItem Header="Toggle _Tree" Name="ToggleTreeMenuItem" IsCheckable="True"
+                <MenuItem Header="显示对象树(_T)" Name="ToggleTreeMenuItem" IsCheckable="True"
                           IsChecked="True" Click="OnToggleTree" />
             </MenuItem>
-            <MenuItem Header="_Tools">
-                <MenuItem Header="_Validate" Command="{x:Static local:AppCommands.ValidateFile}" InputGestureText="F5" />
-                <MenuItem Header="_Format" Command="{x:Static local:AppCommands.FormatFile}" InputGestureText="F8" />
+            <MenuItem Header="工具(_T)">
+                <MenuItem Header="校验(_V)" Command="{x:Static local:AppCommands.ValidateFile}" InputGestureText="F5" />
+                <MenuItem Header="格式化(_F)" Command="{x:Static local:AppCommands.FormatFile}" InputGestureText="F8" />
                 <Separator />
-                <MenuItem Header="_Apply MAP..." Command="{x:Static local:AppCommands.ApplyMap}" />
+                <MenuItem Header="应用 MAP(_A)..." Command="{x:Static local:AppCommands.ApplyMap}" />
                 <Separator />
-                <MenuItem Header="_Diff Files..." Command="{x:Static local:AppCommands.DiffFiles}" />
-                <MenuItem Header="_Import from Excel..." Command="{x:Static local:AppCommands.ImportFromExcel}" />
-                <MenuItem Header="_Export to Excel..." Command="{x:Static local:AppCommands.ExportToExcel}" />
-                <MenuItem Header="Generate from _ELF..." Command="{x:Static local:AppCommands.GenerateFromElf}" />
+                <MenuItem Header="文件比较(_D)..." Command="{x:Static local:AppCommands.DiffFiles}" />
+                <MenuItem Header="从 Excel 导入(_I)..." Command="{x:Static local:AppCommands.ImportFromExcel}" />
+                <MenuItem Header="导出到 Excel(_E)..." Command="{x:Static local:AppCommands.ExportToExcel}" />
+                <MenuItem Header="从 ELF 生成(_G)..." Command="{x:Static local:AppCommands.GenerateFromElf}" />
             </MenuItem>
-            <MenuItem Header="_Help">
-                <MenuItem Header="_About" Command="ApplicationCommands.Help" />
+            <MenuItem Header="帮助(_H)">
+                <MenuItem Header="关于(_A)" Command="ApplicationCommands.Help" />
             </MenuItem>
         </Menu>
         <ToolBar DockPanel.Dock="Top">
-            <Button Content="打开" Command="{Binding OpenCommand}" x:Name="OpenButton"/>
+            <Button Content="打开" Command="{Binding OpenCommand}" x:Name="OpenButton" MinHeight="24" Padding="10,2"/>
             <!-- 评审 10.3-11：工具栏 Save 与菜单 Save 同走 ApplicationCommands.Save——
                  同一 CommandBinding(IsDirty 门控)，不再"菜单灰着、工具栏恒可点"。 -->
-            <Button Content="保存" Command="ApplicationCommands.Save" x:Name="SaveButton"/>
+            <Button Content="保存" Command="ApplicationCommands.Save" x:Name="SaveButton" MinHeight="24" Padding="10,2"/>
             <Separator/>
             <TextBlock Text="{Binding ModuleSummary}" VerticalAlignment="Center" Margin="6,0"/>
             <TextBlock Text="{Binding RecentFilesStatusMessage}" VerticalAlignment="Center" Margin="12,0"
                        Foreground="DarkOrange" FontStyle="Italic"/>
         </ToolBar>
         <StatusBar DockPanel.Dock="Bottom">
-            <TextBlock Text="{Binding StatusMessage}"/>
+            <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" Margin="6,0"/>
             <TextBlock Text=" ● " Visibility="{Binding IsDirty, Converter={x:Static ctl:BoolToVisibilityConverter.Instance}}"/>
             <!-- P0-1（评审 §5.1）：编码显示——GB18030 还是 UTF-8 必须看得见 -->
             <TextBlock Text="{Binding EncodingDisplay}" Foreground="Gray" Margin="12,0,0,0"/>

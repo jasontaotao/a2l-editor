@@ -28,11 +28,11 @@ public class MainWindowMenuTests
             named.Should().NotBeNull("MainWindow must expose a named 'MainMenu' element");
             var menu = (Menu)named;
             menu.Items.Count.Should().Be(5);
-            ((MenuItem)menu.Items[0]).Header.ToString().Should().Contain("File");
-            ((MenuItem)menu.Items[1]).Header.ToString().Should().Contain("Edit");
-            ((MenuItem)menu.Items[2]).Header.ToString().Should().Contain("View");
-            ((MenuItem)menu.Items[3]).Header.ToString().Should().Contain("Tools");
-            ((MenuItem)menu.Items[4]).Header.ToString().Should().Contain("Help");
+            ((MenuItem)menu.Items[0]).Header.ToString().Should().Contain("文件");
+            ((MenuItem)menu.Items[1]).Header.ToString().Should().Contain("编辑");
+            ((MenuItem)menu.Items[2]).Header.ToString().Should().Contain("视图");
+            ((MenuItem)menu.Items[3]).Header.ToString().Should().Contain("工具");
+            ((MenuItem)menu.Items[4]).Header.ToString().Should().Contain("帮助");
         });
     }
 
@@ -44,14 +44,14 @@ public class MainWindowMenuTests
             var window = new MainWindow();
             var menu = (Menu)window.FindName("MainMenu")!;
             var editMenu = (MenuItem)menu.Items[1];
-            editMenu.Header.ToString().Should().Contain("Edit");
+            editMenu.Header.ToString().Should().Contain("编辑");
             var subItems = editMenu.Items.OfType<MenuItem>().Select(m => m.Header.ToString()).ToList();
-            subItems.Should().Contain(h => h.Replace("_", "").Contains("Undo"));
-            subItems.Should().Contain(h => h.Replace("_", "").Contains("Redo"));
-            subItems.Should().Contain(h => h.Replace("_", "").Contains("Cut"));
-            subItems.Should().Contain(h => h.Replace("_", "").Contains("Copy"));
-            subItems.Should().Contain(h => h.Replace("_", "").Contains("Paste"));
-            subItems.Should().Contain(h => h.Replace("_", "").Contains("Find"));
+            subItems.Should().Contain(h => h.Replace("_", "").Contains("撤销"));
+            subItems.Should().Contain(h => h.Replace("_", "").Contains("重做"));
+            subItems.Should().Contain(h => h.Replace("_", "").Contains("剪切"));
+            subItems.Should().Contain(h => h.Replace("_", "").Contains("复制"));
+            subItems.Should().Contain(h => h.Replace("_", "").Contains("粘贴"));
+            subItems.Should().Contain(h => h.Replace("_", "").Contains("查找"));
         });
     }
 
@@ -63,11 +63,11 @@ public class MainWindowMenuTests
             var window = new MainWindow();
             var menu = (Menu)window.FindName("MainMenu")!;
             var toolsMenu = (MenuItem)menu.Items[3];
-            toolsMenu.Header.ToString().Should().Contain("Tools");
+            toolsMenu.Header.ToString().Should().Contain("工具");
             var subItems = toolsMenu.Items.OfType<MenuItem>().Select(m => m.Header.ToString()).ToList();
-            subItems.Should().Contain(h => h.Contains("Validate"));
-            subItems.Should().Contain(h => h.Contains("Format"));
-            subItems.Should().Contain(h => h.Replace("_", "").Contains("Generate from ELF"));
+            subItems.Should().Contain(h => h.Contains("校验"));
+            subItems.Should().Contain(h => h.Contains("格式化"));
+            subItems.Should().Contain(h => h.Replace("_", "").Contains("从 ELF 生成"));
         });
     }
 }

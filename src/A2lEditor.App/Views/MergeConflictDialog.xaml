@@ -1,16 +1,16 @@
 <Window x:Class="A2lEditor.App.Views.MergeConflictDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Merge Conflict Review" Height="500" Width="650"
+        Title="合并变更审查" Height="500" Width="650"
         WindowStartupLocation="CenterOwner">
     <DockPanel Margin="8">
         <!-- Header -->
-        <TextBlock DockPanel.Dock="Top" Text="Review changes before merging:"
+        <TextBlock DockPanel.Dock="Top" Text="合并前请确认要接受的变更："
                    FontWeight="SemiBold" Margin="0,0,0,6" />
 
         <!-- Summary -->
         <Border DockPanel.Dock="Top" Background="#F0F0F0" Padding="8,4" Margin="0,0,0,6">
-            <TextBlock x:Name="SummaryBlock" Text="Loading..." />
+            <TextBlock x:Name="SummaryBlock" Text="正在加载..." />
         </Border>
 
         <!-- Change list -->
@@ -36,7 +36,7 @@
                                           Margin="0,0,6,0" />
 
                                 <TextBlock Grid.Row="0" Grid.Column="1"
-                                           Text="{Binding KindLabel}"
+                                           Text="{Binding KindLabelZh}"
                                            FontWeight="SemiBold"
                                            Foreground="{Binding KindColor}"
                                            Margin="0,0,8,0" />
@@ -60,9 +60,9 @@
 
         <!-- Bottom bar -->
         <DockPanel DockPanel.Dock="Bottom">
-            <Button Content="Accept Selected" Click="OnAccept" Padding="16,4"
-                    DockPanel.Dock="Left" Margin="0,0,6,0" IsDefault="True" />
-            <Button Content="Cancel" Click="OnCancel" Padding="16,4"
+            <Button Content="接受所选变更" Click="OnAccept" MinWidth="120" MinHeight="28"
+                    DockPanel.Dock="Left" Margin="0,0,8,0" IsDefault="True" />
+            <Button Content="取消" Click="OnCancel" MinWidth="88" MinHeight="28"
                     DockPanel.Dock="Right" IsCancel="True" />
         </DockPanel>
     </DockPanel>

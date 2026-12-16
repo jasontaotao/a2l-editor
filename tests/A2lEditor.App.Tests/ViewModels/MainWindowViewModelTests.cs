@@ -30,7 +30,7 @@ public partial class MainWindowViewModelTests
         vm.Title.Should().Contain("BmsModel.a2l");
         vm.RawText.Should().NotBeEmpty();
         vm.IsDirty.Should().BeFalse();
-        vm.ModuleSummary.Should().Contain("signals");
+        vm.ModuleSummary.Should().Contain("信号");
     }
 
     [Fact]
@@ -49,7 +49,7 @@ public partial class MainWindowViewModelTests
         mockDlg.Setup(d => d.OpenA2lFile()).Returns((string?)null);
         var vm = new MainWindowViewModel(mockDlg.Object);
         await vm.OpenCommand.ExecuteAsync(null);
-        vm.Title.Should().Be("a2l-editor — (no file)");
+        vm.Title.Should().Be("a2l-editor — 未打开文件");
     }
 
     [Fact]
@@ -185,10 +185,10 @@ public partial class MainWindowViewModelTests
 
         vm.FilePath.Should().BeEmpty();
         vm.RawText.Should().BeEmpty();
-        vm.Title.Should().Be("a2l-editor — (no file)");
+        vm.Title.Should().Be("a2l-editor — 未打开文件");
         vm.IsDirty.Should().BeFalse();
         vm.ModuleSummary.Should().BeEmpty();
-        vm.StatusMessage.Should().Be("New file");
+        vm.StatusMessage.Should().Be("已新建文件");
     }
 
     [Fact]
@@ -204,7 +204,7 @@ public partial class MainWindowViewModelTests
 
         vm.RawText.Should().Be("/begin PROJECT \"keep\" /end PROJECT");
         vm.IsDirty.Should().BeTrue();
-        vm.StatusMessage.Should().Contain("unsaved changes");
+        vm.StatusMessage.Should().Contain("未保存");
     }
 
     [Fact]
@@ -221,7 +221,7 @@ public partial class MainWindowViewModelTests
 
         vm.RawText.Should().Be("/begin PROJECT \"dirty\" /end PROJECT");
         vm.FilePath.Should().BeEmpty();
-        vm.StatusMessage.Should().Contain("unsaved changes");
+        vm.StatusMessage.Should().Contain("未保存");
         mockDlg.Verify(d => d.Confirm("a2l-editor", It.IsAny<string>()), Times.Once);
     }
 
@@ -272,7 +272,7 @@ public partial class MainWindowViewModelTests
         {
             vm.ExportToExcelCommand.Execute(null);
             File.Exists(tmp).Should().BeTrue();
-            vm.StatusMessage.Should().Contain("Exported to:");
+            vm.StatusMessage.Should().Contain("已导出到：");
         }
         finally { if (File.Exists(tmp)) File.Delete(tmp); }
     }
@@ -286,7 +286,7 @@ public partial class MainWindowViewModelTests
         var vm = new MainWindowViewModel(mockDlg.Object);
         await vm.OpenCommand.ExecuteAsync(null);
         vm.ExportToExcelCommand.Execute(null);
-        vm.StatusMessage.Should().NotContain("Exported to:");
+        vm.StatusMessage.Should().NotContain("已导出到：");
         mockDlg.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
@@ -296,7 +296,7 @@ public partial class MainWindowViewModelTests
         var mockDlg = new Mock<IDialogService>();
         var vm = new MainWindowViewModel(mockDlg.Object);
         vm.ExportToExcelCommand.Execute(null);
-        mockDlg.Verify(d => d.ShowError("Export to Excel", It.IsAny<string>()), Times.Once);
+        mockDlg.Verify(d => d.ShowError("导出到 Excel", It.IsAny<string>()), Times.Once);
     }
 
     // ====================================================================
@@ -320,7 +320,7 @@ public partial class MainWindowViewModelTests
     {
         var mockDlg = new Mock<IDialogService>();
         mockDlg.Setup(d => d.OpenMapFile()).Returns(@"C:\map\test.map");
-        mockDlg.Setup(d => d.Confirm("Apply MAP", It.IsAny<string>())).Returns(true);
+        mockDlg.Setup(d => d.Confirm("应用 MAP", It.IsAny<string>())).Returns(true);
         var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
         var appliedDoc = ParseDoc(SimpleDocText) with
         {
@@ -351,7 +351,7 @@ public partial class MainWindowViewModelTests
     {
         var mockDlg = new Mock<IDialogService>();
         mockDlg.Setup(d => d.OpenMapFile()).Returns(@"C:\map\test.map");
-        mockDlg.Setup(d => d.Confirm("Apply MAP", It.IsAny<string>())).Returns(true);
+        mockDlg.Setup(d => d.Confirm("应用 MAP", It.IsAny<string>())).Returns(true);
         var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
         var appliedDoc = ParseDoc(SimpleDocText) with
         {
@@ -374,7 +374,7 @@ public partial class MainWindowViewModelTests
         vm.ApplyMapCommand.Execute(null);
 
         // S1-T25-fix3（defect C）：结果必须可见——含 0 skipped 的明细，且标脏。
-        vm.StatusMessage.Should().Contain("1 updated").And.Contain("0 skipped");
+        vm.StatusMessage.Should().Contain("更新 1 项").And.Contain("跳过 0 项");
         vm.IsDirty.Should().BeTrue();
     }
 
@@ -383,7 +383,7 @@ public partial class MainWindowViewModelTests
     {
         var mockDlg = new Mock<IDialogService>();
         mockDlg.Setup(d => d.OpenMapFile()).Returns(@"C:\map\test.map");
-        mockDlg.Setup(d => d.Confirm("Apply MAP", It.IsAny<string>())).Returns(true);
+        mockDlg.Setup(d => d.Confirm("应用 MAP", It.IsAny<string>())).Returns(true);
         var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
         mapSvc.Setup(s => s.LoadMapSymbols(@"C:\map\test.map")).Returns(Array.Empty<MapSymbol>());
         mapSvc.Setup(s => s.ValidateCoverage(It.IsAny<IReadOnlyList<MapSymbol>>(), It.IsAny<A2lDocument>()))
@@ -397,7 +397,7 @@ public partial class MainWindowViewModelTests
         vm.ApplyMapCommand.Execute(null);
 
         // "看起来成功其实啥也没改"必须明示；文本保持原样、不标脏。
-        vm.StatusMessage.Should().Contain("0 updated");
+        vm.StatusMessage.Should().Contain("更新 0 项");
         vm.RawText.Should().Be(SimpleDocText);
         vm.IsDirty.Should().BeFalse();
     }
@@ -421,7 +421,7 @@ public partial class MainWindowViewModelTests
     {
         var mockDlg = new Mock<IDialogService>();
         mockDlg.Setup(d => d.OpenMapFile()).Returns(@"C:\map\test.map");
-        mockDlg.Setup(d => d.Confirm("Apply MAP", It.IsAny<string>())).Returns(false);
+        mockDlg.Setup(d => d.Confirm("应用 MAP", It.IsAny<string>())).Returns(false);
         var mapSvc = new Mock<IMapAlignmentService>(MockBehavior.Strict);
         mapSvc.Setup(s => s.LoadMapSymbols(@"C:\map\test.map")).Returns(Array.Empty<MapSymbol>());
         mapSvc.Setup(s => s.ValidateCoverage(It.IsAny<IReadOnlyList<MapSymbol>>(), It.IsAny<A2lDocument>()))
@@ -452,7 +452,7 @@ public partial class MainWindowViewModelTests
 
         vm.SaveAs(badPath);
 
-        mockDlg.Verify(d => d.ShowError("Cannot save", It.Is<string>(s => s.Contains("Write failed"))), Times.Once);
+        mockDlg.Verify(d => d.ShowError("无法保存", It.Is<string>(s => s.Contains("写入失败"))), Times.Once);
         vm.IsDirty.Should().BeTrue();
         vm.FilePath.Should().BeEmpty();
     }
@@ -475,7 +475,7 @@ public partial class MainWindowViewModelTests
         vm.RawText.Should().Contain("/begin PROJECT P");
         vm.RawText.Should().Contain("IF_DATA");              // 未知块保真（B1）
         vm.IsDirty.Should().BeTrue();
-        vm.StatusMessage.Should().Contain("Formatted");
+        vm.StatusMessage.Should().Contain("已格式化");
         mockDlg.Verify(d => d.ShowError(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
@@ -489,7 +489,7 @@ public partial class MainWindowViewModelTests
 
         vm.FormatCommand.Execute(null);
 
-        mockDlg.Verify(d => d.ShowError("Format", It.IsAny<string>()), Times.Once);
+        mockDlg.Verify(d => d.ShowError("格式化", It.IsAny<string>()), Times.Once);
         vm.RawText.Should().Be(broken);
         vm.IsDirty.Should().BeFalse();
     }

@@ -43,12 +43,12 @@ public class ObjectDetailsBuilderTests
     {
         var rows = ObjectDetailsBuilder.Build(Module, Module.Measurements[0]);
 
-        rows.Should().Contain(r => r.Label == "DataType" && r.Value == "UBYTE");
+        rows.Should().Contain(r => r.Label == "数据类型" && r.Value == "UBYTE");
         rows.Should().Contain(r => r.Label == "ECU_ADDRESS" && r.Value == "0x1000");
-        rows.Should().Contain(r => r.Label == "Conversion" &&
+        rows.Should().Contain(r => r.Label == "换算" &&
                                    r.Value == "RAT_FUNC COEFFS 0 2 0 0 0 1");
-        rows.Should().Contain(r => r.Label == "Unit" && r.Value == "V");
-        rows.Should().Contain(r => r.Label == "Format" && r.Value == "%4.0");
+        rows.Should().Contain(r => r.Label == "单位" && r.Value == "V");
+        rows.Should().Contain(r => r.Label == "格式" && r.Value == "%4.0");
     }
 
     [Fact]
@@ -56,9 +56,9 @@ public class ObjectDetailsBuilderTests
     {
         var rows = ObjectDetailsBuilder.Build(Module, Module.Characteristics[0]);
 
-        rows.Should().Contain(r => r.Label == "Block" && r.Value == "CHARACTERISTIC");
-        rows.Should().Contain(r => r.Label == "Type" && r.Value == "CURVE");
-        rows.Should().Contain(r => r.Label == "Conversion detail" &&
+        rows.Should().Contain(r => r.Label == "块" && r.Value == "CHARACTERISTIC");
+        rows.Should().Contain(r => r.Label == "类型" && r.Value == "CURVE");
+        rows.Should().Contain(r => r.Label == "换算详情" &&
                                    r.Value == "RAT_FUNC COEFFS 0 2 0 0 0 1");
     }
 
@@ -92,7 +92,7 @@ public class ObjectDetailsBuilderTests
         var cm = new A2lCompuMethod("CM_BAD", "bad", "RAT_FUNC", "%.2", "",
             new RatFuncConversion(0, 0, 0, 0, 0, 0), new LineRange(0, 0));
 
-        ObjectDetailsBuilder.DescribeConversion(cm).Should().Contain("[DEGENERATE!]");
+        ObjectDetailsBuilder.DescribeConversion(cm).Should().Contain("[退化换算!]");
         ObjectDetailsBuilder.TryComputePhysical(cm, 1, out _).Should().BeFalse(
             "退化换算不许伪造数值（spec §4.8）");
     }
@@ -105,5 +105,38 @@ public class ObjectDetailsBuilderTests
 
         ObjectDetailsBuilder.TryComputePhysical(cm, 1, out _).Should().BeFalse();
         ObjectDetailsBuilder.DescribeConversion(cm).Should().Contain("TAB_VERB");
+    }
+
+    [Fact]
+    public void CoeffsLinearConversion_ComputesBothDirections_AndDescribes()
+    {
+        // ELF 生成的 CM_DEFAULT 用 COEFFS_LINEAR 1 0（恒等换算）：详情面板必须认它。
+        var cm = new A2lCompuMethod("CM_DEFAULT", "", "LINEAR", "%.2", "",
+            new CoeffsLinearConversion(1.0, 0.0), new LineRange(0, 0));
+
+        ObjectDetailsBuilder.TryComputePhysical(cm, 5, out var phys).Should().BeTrue();
+        phys.Should().Be(5);
+        ObjectDetailsBuilder.TryComputeRaw(cm, 5, out var raw).Should().BeTrue();
+        raw.Should().Be(5);
+        ObjectDetailsBuilder.DescribeConversion(cm).Should().Contain("COEFFS_LINEAR 1 0");
+
+        // 非恒等系数：phys = 2·raw + 3
+        var cm2 = new A2lCompuMethod("CM_2X3", "", "LINEAR", "%.2", "",
+            new CoeffsLinearConversion(2.0, 3.0), new LineRange(0, 0));
+        ObjectDetailsBuilder.TryComputePhysical(cm2, 4, out var phys2).Should().BeTrue();
+        phys2.Should().Be(11);
+        ObjectDetailsBuilder.TryComputeRaw(cm2, 11, out var raw2).Should().BeTrue();
+        raw2.Should().Be(4);
+    }
+
+    [Fact]
+    public void CoeffsLinearConversion_ZeroSlope_IsNotInvertible()
+    {
+        var cm = new A2lCompuMethod("CM_CONST", "", "LINEAR", "%.2", "",
+            new CoeffsLinearConversion(0.0, 5.0), new LineRange(0, 0));
+
+        ObjectDetailsBuilder.TryComputePhysical(cm, 4, out var phys).Should().BeTrue();
+        phys.Should().Be(5);
+        ObjectDetailsBuilder.TryComputeRaw(cm, 5, out _).Should().BeFalse();
     }
 }

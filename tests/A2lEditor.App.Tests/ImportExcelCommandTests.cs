@@ -21,9 +21,9 @@ public class ImportExcelCommandTests
 
         text.Should().Contain("signals.xlsx");
         text.Should().Contain("BMS_Module");
-        text.Should().Contain("MEASUREMENTS:   12");
-        text.Should().Contain("CHARACTERISTICS: 3");
-        text.Should().Contain("COMPU_METHODS:  5");
+        text.Should().Contain("MEASUREMENT 数：12");
+        text.Should().Contain("CHARACTERISTIC 数：3");
+        text.Should().Contain("COMPU_METHOD 数：5");
     }
 
     [Fact]
@@ -32,8 +32,8 @@ public class ImportExcelCommandTests
         var text = ImportExcelDialog.FormatPreview(
             "empty.xlsx", "Module", 0, 0, 0);
 
-        text.Should().Contain("MEASUREMENTS:   0");
-        text.Should().Contain("CHARACTERISTICS: 0");
-        text.Should().Contain("COMPU_METHODS:  0");
+        text.Should().Contain("MEASUREMENT 数：0");
+        text.Should().Contain("CHARACTERISTIC 数：0");
+        text.Should().Contain("COMPU_METHOD 数：0");
     }
 }

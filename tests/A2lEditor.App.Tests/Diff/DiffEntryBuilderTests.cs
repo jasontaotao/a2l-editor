@@ -66,6 +66,18 @@ public class DiffEntryBuilderTests
     }
 
     [Fact]
+    public void KindDisplay_IsChinese_AndFilterable()
+    {
+        var (baseline, compared, report) = DiffPair();
+        var rows = DiffEntryBuilder.Build(report, baseline, compared);
+
+        rows.First(r => r.Kind == "Added").KindDisplay.Should().Be("新增");
+        rows.First(r => r.Kind == "Removed").KindDisplay.Should().Be("删除");
+        rows.First(r => r.Kind == "Modified").KindDisplay.Should().Be("修改");
+        rows.Any(r => r.Matches("新增")).Should().BeTrue("中文变更类型也可过滤");
+    }
+
+    [Fact]
     public void ResolveLine_UnknownModule_ReturnsZero()
     {
         var doc = Parse(SingleDoc);

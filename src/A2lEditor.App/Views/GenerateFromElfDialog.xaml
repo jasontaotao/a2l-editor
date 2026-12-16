@@ -1,26 +1,25 @@
 <Window x:Class="A2lEditor.App.Views.GenerateFromElfDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Generate from ELF" Height="450" Width="560"
+        Title="从 ELF 生成 A2L" Height="500" Width="620"
         WindowStartupLocation="CenterOwner">
-    <DockPanel Margin="8">
-        <!-- Toolbar -->
-        <ToolBar DockPanel.Dock="Top" Margin="0,0,0,6">
-            <Label Content="ELF:" />
-            <TextBox x:Name="ElfPathBox" Width="280" IsReadOnly="True" />
-            <Button x:Name="BrowseButton" Content="Browse..." Click="OnBrowseElf" Padding="6,2" />
-            <Separator />
-            <Button x:Name="PreviewButton" Content="Preview" Click="OnPreview" Padding="12,2" IsDefault="True" />
-        </ToolBar>
+    <DockPanel Margin="10">
+        <!-- 工具栏 -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock Text="ELF 文件：" VerticalAlignment="Center" Margin="0,0,6,0" />
+            <Button x:Name="BrowseButton" Content="浏览..." Click="OnBrowseElf" MinWidth="72" MinHeight="26" DockPanel.Dock="Right" Margin="6,0,0,0" />
+            <Button x:Name="PreviewButton" Content="预览" Click="OnPreview" MinWidth="72" MinHeight="26" DockPanel.Dock="Right" Margin="6,0,0,0" />
+            <TextBox x:Name="ElfPathBox" IsReadOnly="True" VerticalContentAlignment="Center" MinHeight="26" />
+        </DockPanel>
 
-        <!-- Preview -->
-        <Border DockPanel.Dock="Top" Background="#F0F0F0" Padding="8,4" Margin="0,0,0,6">
-            <TextBlock x:Name="PreviewBlock" Text="Select an .elf file and click Preview."
-                       FontWeight="SemiBold" />
+        <!-- 预览摘要 -->
+        <Border DockPanel.Dock="Top" Background="#F0F0F0" Padding="8,6" Margin="0,0,0,8">
+            <TextBlock x:Name="PreviewBlock" Text="请选择 .elf 文件，选好后会自动生成预览。"
+                       FontWeight="SemiBold" TextWrapping="Wrap" />
         </Border>
 
-        <!-- Configuration -->
-        <GroupBox DockPanel.Dock="Top" Header="Options" Margin="0,0,0,6" Padding="6">
+        <!-- 生成选项 -->
+        <GroupBox DockPanel.Dock="Top" Header="生成选项" Margin="0,0,0,8" Padding="8,4">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -32,38 +31,42 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <Label Grid.Row="0" Grid.Column="0" Content="Module:" Margin="0,0,6,4" />
+                <Label Grid.Row="0" Grid.Column="0" Content="模块名：" Margin="0,0,6,4" />
                 <TextBox x:Name="ModuleBox" Grid.Row="0" Grid.Column="1" Margin="0,0,0,4"
                          Text="" TextChanged="OnOptionTextChanged"
-                         ToolTip="Leave empty to use the ELF file name" />
+                         ToolTip="留空则使用 ELF 文件名（不含扩展名）"
+                         VerticalContentAlignment="Center" MinHeight="26" />
 
-                <Label Grid.Row="1" Grid.Column="0" Content="Comment:" Margin="0,0,6,4" />
+                <Label Grid.Row="1" Grid.Column="0" Content="注释：" Margin="0,0,6,4" />
                 <TextBox x:Name="CommentBox" Grid.Row="1" Grid.Column="1" Margin="0,0,0,4"
-                         Text="Generated from ELF" TextChanged="OnOptionTextChanged" />
+                         Text="Generated from ELF" TextChanged="OnOptionTextChanged"
+                         VerticalContentAlignment="Center" MinHeight="26" />
 
                 <CheckBox x:Name="SymtabOnlyBox" Grid.Row="2" Grid.Column="1"
-                          Content="Symbol table only (skip DWARF)"
+                          Content="仅读符号表（跳过 DWARF 类型信息）"
                           Checked="OnOptionCheckChanged" Unchecked="OnOptionCheckChanged" />
             </Grid>
         </GroupBox>
 
-        <!-- Detail report -->
-        <Border BorderBrush="#CCC" BorderThickness="1" Margin="0,0,0,6">
-            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-                <TextBox x:Name="DetailBox"
-                         IsReadOnly="True"
-                         FontFamily="Consolas"
-                         FontSize="13"
-                         Padding="8"
-                         BorderThickness="0"
-                         Text="" />
-            </ScrollViewer>
+        <!-- 明细列表 -->
+        <Border BorderBrush="#CCC" BorderThickness="1" Margin="0,0,0,8">
+            <TextBox x:Name="DetailBox"
+                     IsReadOnly="True"
+                     AcceptsReturn="True"
+                     TextWrapping="NoWrap"
+                     VerticalScrollBarVisibility="Auto"
+                     HorizontalScrollBarVisibility="Auto"
+                     FontFamily="Consolas"
+                     FontSize="12"
+                     Padding="8"
+                     BorderThickness="0"
+                     Text="" />
         </Border>
 
-        <!-- Bottom bar -->
+        <!-- 底部按钮 -->
         <DockPanel DockPanel.Dock="Bottom">
-            <Button x:Name="SaveButton" Content="Save As..." Click="OnSave" Padding="12,2" DockPanel.Dock="Left" Margin="0,0,6,0" />
-            <Button Content="Close" Click="OnClose" Padding="12,2" DockPanel.Dock="Right" IsCancel="True" />
+            <Button x:Name="SaveButton" Content="保存为..." Click="OnSave" MinWidth="88" MinHeight="28" DockPanel.Dock="Left" Margin="0,0,8,0" />
+            <Button Content="关闭" Click="OnClose" MinWidth="88" MinHeight="28" DockPanel.Dock="Right" IsCancel="True" />
         </DockPanel>
     </DockPanel>
 </Window>

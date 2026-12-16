@@ -27,3 +27,27 @@ public sealed class SeverityToBrushConverter : IValueConverter
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
         => throw new NotSupportedException();
 }
+
+/// <summary>严重级别 → 中文显示文本（错误 / 致命 / 警告）。</summary>
+public sealed class SeverityToTextConverter : IValueConverter
+{
+    public static readonly SeverityToTextConverter Instance = new();
+
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
+    {
+        if (value is ErrorSeverity sev)
+        {
+            return sev switch
+            {
+                ErrorSeverity.Fatal => "致命",
+                ErrorSeverity.Error => "错误",
+                ErrorSeverity.Warning => "警告",
+                _ => sev.ToString(),
+            };
+        }
+        return value?.ToString() ?? "";
+    }
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
+        => throw new NotSupportedException();
+}

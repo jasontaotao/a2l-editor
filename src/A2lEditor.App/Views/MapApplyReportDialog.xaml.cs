@@ -11,7 +11,7 @@ public partial class MapApplyReportDialog : Window
         RowsList.ItemsSource = report.Updates;
         SkippedBlock.Text = report.SkippedReasons.Count == 0
             ? ""
-            : $"Skipped {report.SkippedReasons.Count}:\n" +
+            : $"已跳过 {report.SkippedReasons.Count} 项：\n" +
               string.Join("\n", report.SkippedReasons.Take(50)) +
               (report.SkippedReasons.Count > 50 ? "\n..." : "");
     }

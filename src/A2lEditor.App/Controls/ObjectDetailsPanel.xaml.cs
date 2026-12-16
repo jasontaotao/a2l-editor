@@ -47,18 +47,18 @@ public partial class ObjectDetailsPanel : UserControl
 
     private void ComputeRawToPhys()
     {
-        if (!TryParse(RawInput.Text, out var raw)) { PhysResult.Text = "invalid"; return; }
+        if (!TryParse(RawInput.Text, out var raw)) { PhysResult.Text = "无效输入"; return; }
         PhysResult.Text = ObjectDetailsBuilder.TryComputePhysical(_compuMethod, raw, out var phys)
             ? Fmt(phys)
-            : "(unsupported)";
+            : "（不支持）";
     }
 
     private void ComputePhysToRaw()
     {
-        if (!TryParse(PhysInput.Text, out var phys)) { RawResult.Text = "invalid"; return; }
+        if (!TryParse(PhysInput.Text, out var phys)) { RawResult.Text = "无效输入"; return; }
         RawResult.Text = ObjectDetailsBuilder.TryComputeRaw(_compuMethod, phys, out var raw)
             ? Fmt(raw)
-            : "(unsupported)";
+            : "（不支持）";
     }
 
     private static bool TryParse(string? text, out double value) =>

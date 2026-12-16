@@ -77,7 +77,7 @@ public partial class MergeConflictDialog : Window
                 {
                     Module = mod.ModuleName,
                     ChangeKey = $"{mod.ModuleName}:COMMENT",
-                    Title = $"MODULE Comment ({mod.ModuleName})",
+                    Title = $"模块注释（{mod.ModuleName}）",
                     KindLabel = "MODIFIED",
                     Details = $"{mod.CommentChange.OldValue} → {mod.CommentChange.NewValue}",
                     Accepted = true,
@@ -93,13 +93,13 @@ public partial class MergeConflictDialog : Window
 
         if (_items.Count == 0)
         {
-            SummaryBlock.Text = "No changes detected. Everything is up to date.";
+            SummaryBlock.Text = "未检测到变更，内容均为最新。";
         }
         else
         {
             SummaryBlock.Text =
-                $"{_items.Count} change(s): {totalModified} Modified, {totalAdded} Added, {totalRemoved} Removed " +
-                $"(unchecked changes will keep baseline version)";
+                $"共 {_items.Count} 处变更：修改 {totalModified}，新增 {totalAdded}，删除 {totalRemoved}" +
+                "（未勾选的变更将保留基准版本）";
         }
     }
 
@@ -215,6 +215,15 @@ public sealed class ChangeItem : INotifyPropertyChanged
         get => _accepted;
         set { _accepted = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Accepted))); }
     }
+
+    /// <summary>界面显示用的中文变更类型（内部码 KindLabel 仍为 ADDED/REMOVED/MODIFIED，供合并逻辑与测试用）。</summary>
+    public string KindLabelZh => KindLabel switch
+    {
+        "ADDED" => "新增",
+        "REMOVED" => "删除",
+        "MODIFIED" => "修改",
+        _ => KindLabel ?? "",
+    };
 
     public Brush KindColor => KindLabel switch
     {

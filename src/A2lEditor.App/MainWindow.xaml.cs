@@ -92,7 +92,7 @@ public partial class MainWindow : Window
         {
             var moduleItem = new TreeViewItem
             {
-                Header = $"MODULE {module.Name} ({module.Measurements.Count + module.Characteristics.Count} signals)",
+                Header = $"MODULE {module.Name}（{module.Measurements.Count + module.Characteristics.Count} 个信号）",
                 IsExpanded = false,
                 Tag = module
             };
@@ -293,7 +293,7 @@ public partial class MainWindow : Window
         => TreeColumn.Width = new GridLength(ToggleTreeMenuItem.IsChecked == true ? 280 : 0);
 
     private void OnAbout(object sender, ExecutedRoutedEventArgs e)
-        => MessageBox.Show("a2l-editor v0.21\n\nASAP2 (.a2l) GUI + CLI editor.\nhttps://github.com/jasontaotao/a2l-editor", "About");
+        => MessageBox.Show("a2l-editor v0.21\n\nASAP2（.a2l）图形与命令行编辑器。\nhttps://github.com/jasontaotao/a2l-editor", "关于");
 
     private void OnValidate(object sender, ExecutedRoutedEventArgs e) => ViewModel?.Validate();
 
@@ -318,8 +318,8 @@ public partial class MainWindow : Window
                 vm.JumpToLineCommand.Execute(line);
             else
                 MessageBox.Show(this,
-                    $"Target file is not open in the editor, jump skipped:\n{path}",
-                    "Diff Jump", MessageBoxButton.OK, MessageBoxImage.Information);
+                    $"目标文件未在编辑器中打开，已跳过跳转：\n{path}",
+                    "差异跳转", MessageBoxButton.OK, MessageBoxImage.Information);
         };
         dialog.ShowDialog();
     }
@@ -328,12 +328,21 @@ public partial class MainWindow : Window
     {
         var dialog = new Views.ImportExcelDialog { Owner = this };
         dialog.ShowDialog();
+        OpenJustSavedFile(dialog.SavedFilePath);
     }
 
     private void OnGenerateFromElf(object sender, ExecutedRoutedEventArgs e)
     {
         var dialog = new Views.GenerateFromElfDialog { Owner = this };
         dialog.ShowDialog();
+        OpenJustSavedFile(dialog.SavedFilePath);
+    }
+
+    /// <summary>对话框保存成功后把产物直接送进编辑器：省去用户再去「文件→打开」找一次。</summary>
+    private void OpenJustSavedFile(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        ViewModel?.OpenRecentCommand.Execute(path);
     }
 
     // v0.21 C3: 业务逻辑在 ViewModel；View 只做转发。

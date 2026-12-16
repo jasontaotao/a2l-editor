@@ -18,8 +18,6 @@ public partial class DiffReportDialog : Window
     private string? _baselinePath;
     private string? _comparedPath;
     private A2lDiffReport? _lastReport;
-    private A2lDocument? _baselineDoc;
-    private A2lDocument? _comparedDoc;
     private IReadOnlyList<DiffEntryBuilder.DiffEntryRow> _allEntries =
         Array.Empty<DiffEntryBuilder.DiffEntryRow>();
 
@@ -38,10 +36,20 @@ public partial class DiffReportDialog : Window
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Filter = "ASAP2 files|*.a2l|All files|*.*",
-            Title = "Select .a2l file"
+            Filter = "ASAP2 文件（*.a2l）|*.a2l|所有文件|*.*",
+            Title = "选择 .a2l 文件"
         };
         return dlg.ShowDialog() == true ? dlg.FileName : null;
+    }
+
+    /// <summary>换文件后旧比对结果立即作废：报告、条目、选中态都跟着当前文件走。</summary>
+    private void InvalidateComparison()
+    {
+        _lastReport = null;
+        _allEntries = Array.Empty<DiffEntryBuilder.DiffEntryRow>();
+        ApplyFilter(FilterBox.Text);
+        ReportBox.Text = "";
+        SummaryBlock.Text = "请选择两个 .a2l 文件，然后点击“比较”。";
     }
 
     private void OnSelectBaseline(object sender, RoutedEventArgs e)
@@ -50,6 +58,7 @@ public partial class DiffReportDialog : Window
         if (path is null) return;
         _baselinePath = path;
         BaselinePathBox.Text = path;
+        InvalidateComparison();
     }
 
     private void OnSelectCompared(object sender, RoutedEventArgs e)
@@ -58,24 +67,25 @@ public partial class DiffReportDialog : Window
         if (path is null) return;
         _comparedPath = path;
         ComparedPathBox.Text = path;
+        InvalidateComparison();
     }
 
     private void OnCompare(object sender, RoutedEventArgs e)
     {
         if (_baselinePath is null || _comparedPath is null)
         {
-            SummaryBlock.Text = "Please select both files first.";
+            SummaryBlock.Text = "请先选择两个文件。";
             return;
         }
 
         if (!File.Exists(_baselinePath))
         {
-            SummaryBlock.Text = $"File not found: {_baselinePath}";
+            SummaryBlock.Text = $"文件不存在：{_baselinePath}";
             return;
         }
         if (!File.Exists(_comparedPath))
         {
-            SummaryBlock.Text = $"File not found: {_comparedPath}";
+            SummaryBlock.Text = $"文件不存在：{_comparedPath}";
             return;
         }
 
@@ -88,8 +98,6 @@ public partial class DiffReportDialog : Window
 
             var service = new A2lDiffService();
             _lastReport = service.DiffDocuments(doc1, doc2, _baselinePath, _comparedPath);
-            _baselineDoc = doc1;
-            _comparedDoc = doc2;
 
             // P1-4：报告同时展开为可过滤/可跳转的条目行。
             _allEntries = DiffEntryBuilder.Build(_lastReport, doc1, doc2);
@@ -99,18 +107,20 @@ public partial class DiffReportDialog : Window
 
             if (!_lastReport.HasChanges)
             {
-                SummaryBlock.Text = "All blocks unchanged.";
+                SummaryBlock.Text = "所有块均未变化。";
             }
             else
             {
-                SummaryBlock.Text = $"Summary: {_lastReport.TotalAdded} Added, " +
-                    $"{_lastReport.TotalRemoved} Removed, " +
-                    $"{_lastReport.TotalModified} Modified";
+                SummaryBlock.Text = $"汇总：新增 {_lastReport.TotalAdded}，删除 {_lastReport.TotalRemoved}，修改 {_lastReport.TotalModified}";
             }
         }
         catch (Exception ex)
         {
-            SummaryBlock.Text = $"Error: {ex.Message}";
+            // 失败不能留旧报告冒充本次比对结果。
+            _lastReport = null;
+            _allEntries = Array.Empty<DiffEntryBuilder.DiffEntryRow>();
+            ApplyFilter(FilterBox.Text);
+            SummaryBlock.Text = $"错误：{ex.Message}";
             ReportBox.Text = "";
         }
         finally
@@ -123,7 +133,12 @@ public partial class DiffReportDialog : Window
     {
         if (_baselinePath is null || _comparedPath is null)
         {
-            SummaryBlock.Text = "Please run Compare first.";
+            SummaryBlock.Text = "请先执行比较。";
+            return;
+        }
+        if (_lastReport is null)
+        {
+            SummaryBlock.Text = "请先执行比较。";
             return;
         }
 
@@ -136,13 +151,13 @@ public partial class DiffReportDialog : Window
 
             // 交互式冲突审查
             Mouse.OverrideCursor = null;
-            var conflictDlg = new MergeConflictDialog(_lastReport ?? CreateFreshReport(doc1, doc2))
+            var conflictDlg = new MergeConflictDialog(_lastReport)
             {
                 Owner = this
             };
             if (conflictDlg.ShowDialog() != true)
             {
-                SummaryBlock.Text = "Merge cancelled.";
+                SummaryBlock.Text = "已取消合并。";
                 return;
             }
             var acceptedChanges = conflictDlg.GetAcceptedChanges();
@@ -153,23 +168,23 @@ public partial class DiffReportDialog : Window
 
             if (result.MergedDocument is null)
             {
-                SummaryBlock.Text = "Merge produced no output.";
+                SummaryBlock.Text = "合并没有产生结果。";
                 return;
             }
 
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
-                Filter = "ASAP2 files|*.a2l|All files|*.*",
+                Filter = "ASAP2 文件（*.a2l）|*.a2l|所有文件|*.*",
                 FileName = "merged.a2l"
             };
             if (dlg.ShowDialog() != true) return;
 
             new A2lDocumentWriter().WriteToFile(result.MergedDocument, dlg.FileName);
-            SummaryBlock.Text = $"Merged file saved: {Path.GetFileName(dlg.FileName)} ({result.AppliedCount} changes applied)";
+            SummaryBlock.Text = $"合并结果已保存：{Path.GetFileName(dlg.FileName)}（应用了 {result.AppliedCount} 处变更）";
         }
         catch (Exception ex)
         {
-            SummaryBlock.Text = $"Merge error: {ex.Message}";
+            SummaryBlock.Text = $"合并失败：{ex.Message}";
         }
         finally
         {
@@ -177,21 +192,17 @@ public partial class DiffReportDialog : Window
         }
     }
 
-    /// <summary>在 _lastReport 为 null 时创建一个新报告。</summary>
-    private static A2lDiffReport CreateFreshReport(A2lDocument doc1, A2lDocument doc2)
-        => new A2lDiffService().DiffDocuments(doc1, doc2);
-
     private void OnCopyReport(object sender, RoutedEventArgs e)
     {
         if (string.IsNullOrEmpty(ReportBox.Text)) return;
         try
         {
             Clipboard.SetText(ReportBox.Text);
-            SummaryBlock.Text = "Report copied to clipboard.";
+            SummaryBlock.Text = "报告已复制到剪贴板。";
         }
         catch
         {
-            SummaryBlock.Text = "Failed to copy to clipboard.";
+            SummaryBlock.Text = "复制到剪贴板失败。";
         }
     }
 
@@ -211,7 +222,7 @@ public partial class DiffReportDialog : Window
         EntriesList.ItemsSource = view;
         FilterCountBlock.Text = _allEntries.Count == 0
             ? ""
-            : $"{view.Count} / {_allEntries.Count} changes";
+            : $"{view.Count} / {_allEntries.Count} 条变更";
     }
 
     private void OnEntryDoubleClick(object sender, MouseButtonEventArgs e)
@@ -220,7 +231,7 @@ public partial class DiffReportDialog : Window
         var (path, line) = row.PreferJump(_baselinePath, _comparedPath);
         if (path is null || line <= 0)
         {
-            SummaryBlock.Text = "No source line resolved for this entry (module/block not found).";
+            SummaryBlock.Text = "该条目未定位到源行（未找到对应模块/块）。";
             return;
         }
         NavigateToFileLineRequested?.Invoke(path, line);
@@ -239,7 +250,7 @@ public partial class DiffReportDialog : Window
 
         var w = new StringWriter();
 
-        w.WriteLine($"A2L Diff: {short1} ↔ {short2}");
+        w.WriteLine($"A2L 差异：{short1} ↔ {short2}");
         w.WriteLine(new string('=', 50));
         w.WriteLine();
 
@@ -247,7 +258,7 @@ public partial class DiffReportDialog : Window
         var docChanges = report.DocumentChanges.Where(fc => !fc.IsUnchanged).ToList();
         if (docChanges.Count > 0)
         {
-            w.WriteLine("[DOCUMENT] — Modified");
+            w.WriteLine("[文档] — 修改");
             foreach (var fc in docChanges)
                 w.WriteLine($"    {fc.FieldName}: {fc.OldValue} → {fc.NewValue}");
             w.WriteLine();
@@ -264,10 +275,10 @@ public partial class DiffReportDialog : Window
 
             var label = mod.Kind switch
             {
-                DiffKind.Added => "Added",
-                DiffKind.Removed => "Removed",
-                DiffKind.Modified => "Modified",
-                _ => "Unchanged",
+                DiffKind.Added => "新增",
+                DiffKind.Removed => "删除",
+                DiffKind.Modified => "修改",
+                _ => "未变",
             };
 
             w.WriteLine($"[MODULE] {mod.ModuleName} — {label}");
@@ -275,14 +286,14 @@ public partial class DiffReportDialog : Window
             // MOD_PAR
             if (mod.ModParChange is not null)
             {
-                w.WriteLine($"    ─ MOD_PAR — Modified");
+                w.WriteLine($"    ─ MOD_PAR — 修改");
                 w.WriteLine($"        {mod.ModParChange.OldValue} → {mod.ModParChange.NewValue}");
             }
 
             // P0-3：模块注释
             if (mod.CommentChange is not null)
             {
-                w.WriteLine($"    ─ MODULE Comment — Modified");
+                w.WriteLine($"    ─ 模块注释 — 修改");
                 w.WriteLine($"        {mod.CommentChange.OldValue} → {mod.CommentChange.NewValue}");
             }
 
@@ -303,9 +314,9 @@ public partial class DiffReportDialog : Window
             w.WriteLine();
         }
 
-        w.Write($"Summary: {report.TotalAdded} Added, {report.TotalRemoved} Removed, {report.TotalModified} Modified");
+        w.Write($"汇总：新增 {report.TotalAdded}，删除 {report.TotalRemoved}，修改 {report.TotalModified}");
         if (!report.HasChanges)
-            w.Write(" — all blocks unchanged.");
+            w.Write(" — 所有块均未变化。");
 
         return w.ToString();
     }
@@ -318,9 +329,9 @@ public partial class DiffReportDialog : Window
 
             var label = block.Kind switch
             {
-                DiffKind.Added => "Added",
-                DiffKind.Removed => "Removed",
-                DiffKind.Modified => "Modified",
+                DiffKind.Added => "新增",
+                DiffKind.Removed => "删除",
+                DiffKind.Modified => "修改",
                 _ => "",
             };
 

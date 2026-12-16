@@ -45,6 +45,14 @@ public static class Asap2PackageApi
         => Skeleton.A2lFromElfService.Generate(elfPath, moduleName, comment, symtabOnly, filter, addressRange);
 
     /// <summary>
+    /// 默认模式（symtabOnly=false）生成时是否会退化为仅符号表模式；返回退化原因
+    /// （无可用 .debug_info / .debug_abbrev），DWARF 可正常读取时返回 null。
+    /// 供 GUI 在预览里提示"已退化"，与 CLI 的 stderr 提示同判据。
+    /// </summary>
+    public static string? GetElfDwarfFallbackReason(string elfPath)
+        => Skeleton.A2lFromElfService.GetDwarfFallbackReason(elfPath);
+
+    /// <summary>
     /// 真机数据的跨块一致性检查（spec §4.7 的三处矛盾）。Task 14/16/17/18 各往里加一种
     /// 检查；本任务只做 §4.7-a 的字节序冲突提醒。
     /// </summary>
