@@ -163,6 +163,34 @@ public class ElfDwarfInfoTests
     }
 
     [Fact]
+    public void ReadDebugInfo_Decodes64BitUdataValue()
+    {
+        // 真实 IAR 9.30 用 10 字节 ULEB 编码 DW_FORM_udata 的 0xFFFFFFFFFFFFFFFF（upper_bound=-1）；
+        // 32 位 ULEB 读取会误判溢出并丢弃整个 CU，这里必须按 64 位解码为 -1。
+        var abbrev = new byte[]
+        {
+            0x01, 0x21, 0x00,
+            0x2f, 0x0f,
+            0x00, 0x00,
+        };
+        var body = new byte[]
+        {
+            0x01,
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01,
+        };
+        var info = BuildUnit(body);
+
+        var units = ElfDwarfReader.ReadDebugInfo(info, abbrev);
+
+        units.Should().HaveCount(1);
+        units[0].Dies.Should().ContainSingle();
+        var attr = units[0].Dies[0].Attrs.Should().ContainSingle().Subject;
+        attr.Attr.Should().Be(0x2fu);
+        attr.Form.Should().Be(0x0fu);
+        attr.Value.Should().Be(-1);
+    }
+
+    [Fact]
     public void ReadDebugInfo_SkipsUnsupportedVersion_KeepsFollowingUnit()
     {
         var abbrev = new byte[] { 0x01, 0x24, 0x00, 0x0b, 0x0b, 0x00, 0x00 };

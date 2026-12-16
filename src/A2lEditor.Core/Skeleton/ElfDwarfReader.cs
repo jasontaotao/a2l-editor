@@ -202,7 +202,7 @@ internal static class ElfDwarfReader
             case 0x15:
             {
                 var u = pos;
-                if (!TryReadUleb(info, limit, ref u, out _))
+                if (!TryReadUleb64(info, limit, ref u, out _))
                     return false;
                 break;
             }
@@ -289,7 +289,7 @@ internal static class ElfDwarfReader
             case 0x15:
             {
                 var p = pos;
-                if (!TryReadUleb(info, next, ref p, out var u) || p != next)
+                if (!TryReadUleb64(info, next, ref p, out var u) || p != next)
                     return false;
                 value = u;
                 return true;
@@ -344,6 +344,30 @@ internal static class ElfDwarfReader
                 return true;
             }
             shift += 7;
+        }
+        value = 0;
+        return false;
+    }
+
+    // 有界 64 位 ULEB128 读取（最多 10 字节），供 DW_FORM_udata/ref_udata 使用。
+    // 真实 IAR ELF 用 10 字节编码 -1（如 subrange upper_bound 无界），32 位版本会误弃整个 CU。
+    private static bool TryReadUleb64(byte[] buf, int limit, ref int pos, out long value)
+    {
+        ulong r = 0;
+        var shift = 0;
+        while (pos < limit && shift < 64)
+        {
+            var x = buf[pos++];
+            // 第 10 字节只有 bit0 能落入 64 位范围，其余高位溢出必须判非法。
+            if (shift == 63 && (x & 0x7e) != 0)
+                break;
+            r |= (ulong)(x & 0x7f) << shift;
+            shift += 7;
+            if ((x & 0x80) == 0)
+            {
+                value = unchecked((long)r);
+                return true;
+            }
         }
         value = 0;
         return false;

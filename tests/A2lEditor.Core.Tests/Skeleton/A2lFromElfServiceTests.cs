@@ -339,6 +339,29 @@ public class A2lFromElfServiceTests
         }
     }
 
+    [Fact]
+    public void DwarfMode_CrossCuRefAddr_ResolvesTypeDefinedInAnotherCu()
+    {
+        // 真实 IAR ELF 的 DW_AT_type 用 ref_addr 指向另一 CU 的类型：服务必须把全部 unit 交给解析器。
+        var elf = BuildSyntheticElf(
+            new[] { ("cross_cu_float", 0x1000u, 4u) },
+            debugInfo: BuildCrossCuDwarfInfo(),
+            debugAbbrev: BuildCrossCuDwarfAbbrev());
+        var path = WriteTempElf(elf);
+
+        try
+        {
+            var doc = Asap2PackageApi.GenerateA2lFromElf(path);
+            var ch = doc.Modules[0].Characteristics.Should().ContainSingle().Subject;
+            ch.Name.Should().Be("cross_cu_float");
+            ch.RecordLayout.Should().Be("Scalar_FLOAT32_IEEE");
+        }
+        finally
+        {
+            TryDelete(path);
+        }
+    }
+
     // ------------------------------------------------------------------
     // 合成 ELF + DWARF 夹具（仅测试用；真实 ELF 冒烟在 Task 6）
     // ------------------------------------------------------------------
@@ -574,6 +597,42 @@ public class A2lFromElfServiceTests
             var buf = new byte[4];
             BinaryPrimitives.WriteUInt32LittleEndian(buf, value);
             target.AddRange(buf);
+        }
+    }
+
+    // 两个 CU：CU1 base_type(float)，CU2 variable "cross_cu_float" 用 ref_addr 绝对偏移 11 指向 CU1 的 base_type。
+    // 标准单零终止 abbrev（真实 IAR 为双零，两个 reader 均支持）。
+    private static byte[] BuildCrossCuDwarfAbbrev() => new byte[]
+    {
+        0x02, 0x24, 0x00, 0x03, 0x08, 0x0b, 0x0b, 0x00,
+        0x03, 0x34, 0x00, 0x03, 0x08, 0x49, 0x10, 0x00,
+        0x00,
+    };
+
+    private static byte[] BuildCrossCuDwarfInfo()
+    {
+        var body1 = new List<byte> { 0x02 };
+        body1.AddRange(Encoding.ASCII.GetBytes("float"));
+        body1.Add(0);
+        body1.Add(4);
+        var unit1 = BuildCu(body1);
+
+        var body2 = new List<byte> { 0x03 };
+        body2.AddRange(Encoding.ASCII.GetBytes("cross_cu_float"));
+        body2.Add(0);
+        var refAddr = new byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(refAddr, 11); // CU1 的 base_type DIE 在 .debug_info 的绝对偏移
+        body2.AddRange(refAddr);
+        var unit2 = BuildCu(body2);
+        return unit1.Concat(unit2).ToArray();
+
+        static byte[] BuildCu(List<byte> body)
+        {
+            var header = new byte[11];
+            BinaryPrimitives.WriteUInt32LittleEndian(header.AsSpan(0, 4), (uint)(7 + body.Count));
+            BinaryPrimitives.WriteUInt16LittleEndian(header.AsSpan(4, 2), 4);
+            header[10] = 4;
+            return header.Concat(body).ToArray();
         }
     }
 }

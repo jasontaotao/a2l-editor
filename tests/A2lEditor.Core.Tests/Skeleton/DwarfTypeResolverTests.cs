@@ -210,6 +210,106 @@ public class DwarfTypeResolverTests
     }
 
     [Fact]
+    public void Resolve_RefAddr_CrossUnit_ResolvesTypeInOtherUnit()
+    {
+        // 真实 IAR ELF：变量的 DW_AT_type(ref_addr) 指向另一 CU 的类型 DIE。
+        // 多 CU 入口必须跨 CU 找到目标；单 CU 入口对其退化是已知行为。
+        var abbrev = BuildAbbrev(
+            Abbr(1, TagBaseType, false, (AttrName, FormString), (AttrByteSize, FormData1)),
+            Abbr(2, TagVariable, false, (AttrName, FormString), (AttrType, FormRefAddr)));
+
+        var typeUnit = new BodyBuilder();
+        var floatOffset = typeUnit.Offset;
+        typeUnit.Die(1);
+        typeUnit.String("float");
+        typeUnit.Data1(4);
+        var unit1 = typeUnit.ToUnit();
+
+        var varUnit = new BodyBuilder(unit1.Length);
+        varUnit.Die(2);
+        varUnit.String("v");
+        varUnit.TypeRef(FormRefAddr, floatOffset);
+        var info = unit1.Concat(varUnit.ToUnit()).ToArray();
+
+        var units = ElfDwarfReader.ReadDebugInfo(info, abbrev);
+        units.Should().HaveCount(2);
+
+        DwarfTypeResolver.Resolve(units, units[1], units[1].Dies.Single(d => d.Tag == TagVariable), info)
+            .Should().Be(new ResolvedType(A2lDataType.FLOAT32_IEEE, null));
+    }
+
+    [Fact]
+    public void Resolve_RefAddr_CrossUnitTypedefChain_UsesTargetUnitForRelativeRefs()
+    {
+        // unit1: base_type float ← typedef MyFloat(ref4，相对 unit1)；unit2: var → ref_addr → typedef。
+        // 跨 CU 后必须切回目标 DIE 所属 unit 解释 ref4；若仍用变量所在 unit 计算会找到错误偏移而退化。
+        var abbrev = BuildAbbrev(
+            Abbr(1, TagBaseType, false, (AttrName, FormString), (AttrByteSize, FormData1)),
+            Abbr(2, TagTypedef, false, (AttrName, FormString), (AttrType, FormRef4)),
+            Abbr(3, TagVariable, false, (AttrName, FormString), (AttrType, FormRefAddr)));
+
+        var typeUnit = new BodyBuilder();
+        var floatOffset = typeUnit.Offset;
+        typeUnit.Die(1);
+        typeUnit.String("float");
+        typeUnit.Data1(4);
+        var typedefOffset = typeUnit.Offset;
+        typeUnit.Die(2);
+        typeUnit.String("MyFloat");
+        typeUnit.TypeRef(FormRef4, floatOffset);
+        var unit1 = typeUnit.ToUnit();
+
+        var varUnit = new BodyBuilder(unit1.Length);
+        varUnit.Die(3);
+        varUnit.String("v");
+        varUnit.TypeRef(FormRefAddr, typedefOffset);
+        var info = unit1.Concat(varUnit.ToUnit()).ToArray();
+
+        var units = ElfDwarfReader.ReadDebugInfo(info, abbrev);
+        units.Should().HaveCount(2);
+
+        DwarfTypeResolver.Resolve(units, units[1], units[1].Dies.Single(d => d.Tag == TagVariable), info)
+            .Should().Be(new ResolvedType(A2lDataType.FLOAT32_IEEE, null));
+    }
+
+    [Fact]
+    public void Resolve_RefAddr_CrossUnitArray_UsesTargetUnitForSubrangeChildren()
+    {
+        // unit1: unsigned short[6] 数组（subrange 是 unit1 里的子 DIE）；unit2: var → ref_addr → array。
+        // 数组长度必须到目标 DIE 所属 unit 的子 DIE 列表中找。
+        var abbrev = BuildAbbrev(
+            Abbr(1, TagBaseType, false, (AttrName, FormString), (AttrByteSize, FormData1)),
+            Abbr(2, TagArrayType, true, (AttrType, FormRef4)),
+            Abbr(3, TagSubrangeType, false, (AttrUpperBound, FormData1)),
+            Abbr(4, TagVariable, false, (AttrName, FormString), (AttrType, FormRefAddr)));
+
+        var typeUnit = new BodyBuilder();
+        var baseOffset = typeUnit.Offset;
+        typeUnit.Die(1);
+        typeUnit.String("unsigned short");
+        typeUnit.Data1(2);
+        var arrayOffset = typeUnit.Offset;
+        typeUnit.Die(2);
+        typeUnit.TypeRef(FormRef4, baseOffset);
+        typeUnit.Die(3);
+        typeUnit.Data1(5); // upper_bound=5 → 长度 6
+        typeUnit.EndChildren();
+        var unit1 = typeUnit.ToUnit();
+
+        var varUnit = new BodyBuilder(unit1.Length);
+        varUnit.Die(4);
+        varUnit.String("arr");
+        varUnit.TypeRef(FormRefAddr, arrayOffset);
+        var info = unit1.Concat(varUnit.ToUnit()).ToArray();
+
+        var units = ElfDwarfReader.ReadDebugInfo(info, abbrev);
+        units.Should().HaveCount(2);
+
+        DwarfTypeResolver.Resolve(units, units[1], units[1].Dies.Single(d => d.Tag == TagVariable), info)
+            .Should().Be(new ResolvedType(A2lDataType.UWORD, 6));
+    }
+
+    [Fact]
     public void Resolve_Ref4_IsRelativeToUnitOffset()
     {
         // 第二个 CU 起始偏移非 0：ref4 必须加 unit.Offset（CU 长度字段起点），不能按 unit.Offset + 11 或裸值查。

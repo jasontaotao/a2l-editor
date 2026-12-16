@@ -42,12 +42,17 @@ internal static class A2lFromElfService
         var info = symtabOnly ? null : ElfObjectCollector.LoadDebugInfo(elfPath);
         if (info is { Length: > 0 })
         {
-            var variables = MapDwarfVariables(info, ElfObjectCollector.LoadDebugAbbrev(elfPath));
+            var abbrev = ElfObjectCollector.LoadDebugAbbrev(elfPath);
+            var units = abbrev is { Length: > 0 }
+                ? ElfDwarfReader.ReadDebugInfo(info, abbrev)
+                : (IReadOnlyList<DwarfUnit>)Array.Empty<DwarfUnit>();
+            var variables = MapDwarfVariables(units, info);
             foreach (var obj in objects)
             {
                 if (variables.TryGetValue(obj.Name, out var target))
                 {
-                    var resolved = DwarfTypeResolver.Resolve(target.Unit, target.Die, info);
+                    // 传全部 unit：ref_addr 可跨 CU 指向另一 CU 的类型（真实 IAR ELF 实测）。
+                    var resolved = DwarfTypeResolver.Resolve(units, target.Unit, target.Die, info);
                     // 指针（含经 typedef/const/volatile/数组透传的）首版不生成对象。
                     if (resolved.IsPointer)
                         continue;
@@ -165,13 +170,10 @@ internal static class A2lFromElfService
     // DWARF 变量 DIE 按名字建索引：symtab 提供地址/size，DWARF 只当类型字典。
     // 同名时取最浅层 DIE（局部变量深度更大，不覆盖全局/静态变量）。
     private static Dictionary<string, (DwarfUnit Unit, DwarfDie Die)> MapDwarfVariables(
-        byte[] info, byte[]? abbrev)
+        IReadOnlyList<DwarfUnit> units, byte[] info)
     {
         var map = new Dictionary<string, (DwarfUnit Unit, DwarfDie Die)>(StringComparer.Ordinal);
-        if (abbrev is null || abbrev.Length == 0)
-            return map;
-
-        foreach (var unit in ElfDwarfReader.ReadDebugInfo(info, abbrev))
+        foreach (var unit in units)
         {
             foreach (var die in unit.Dies)
             {
