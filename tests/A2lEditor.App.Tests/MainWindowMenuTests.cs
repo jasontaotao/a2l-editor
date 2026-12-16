@@ -67,6 +67,7 @@ public class MainWindowMenuTests
             var subItems = toolsMenu.Items.OfType<MenuItem>().Select(m => m.Header.ToString()).ToList();
             subItems.Should().Contain(h => h.Contains("Validate"));
             subItems.Should().Contain(h => h.Contains("Format"));
+            subItems.Should().Contain(h => h.Replace("_", "").Contains("Generate from ELF"));
         });
     }
 }

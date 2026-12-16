@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using A2lEditor.Core;
 using A2lEditor.Core.Model;
@@ -46,13 +47,17 @@ public partial class GenerateFromElfDialog : Window
     {
         if (string.IsNullOrEmpty(_elfPath))
         {
+            _generatedDoc = null;
             PreviewBlock.Text = "Please select an .elf file first.";
+            DetailBox.Text = "";
             return;
         }
 
         if (!File.Exists(_elfPath))
         {
+            _generatedDoc = null;
             PreviewBlock.Text = $"File not found: {_elfPath}";
+            DetailBox.Text = "";
             return;
         }
 
@@ -99,6 +104,20 @@ public partial class GenerateFromElfDialog : Window
         }
     }
 
+    private void OnOptionTextChanged(object sender, TextChangedEventArgs e) => InvalidateCachedPreview();
+
+    private void OnOptionCheckChanged(object sender, RoutedEventArgs e) => InvalidateCachedPreview();
+
+    // 选项变化后旧的预览缓存失效：避免 Save 写出与当前界面选项不一致的文档。
+    private void InvalidateCachedPreview()
+    {
+        if (_generatedDoc is null)
+            return;
+        _generatedDoc = null;
+        PreviewBlock.Text = "Options changed — click Preview to refresh.";
+        DetailBox.Text = "";
+    }
+
     private void OnSave(object sender, RoutedEventArgs e)
     {
         if (_generatedDoc is null)
@@ -140,6 +159,10 @@ public partial class GenerateFromElfDialog : Window
         BrowseButton.IsEnabled = !busy;
         PreviewButton.IsEnabled = !busy;
         SaveButton.IsEnabled = !busy;
+        // 生成期间禁用选项输入，防止异步返回后把旧选项生成的文档当成新选项缓存。
+        ModuleBox.IsEnabled = !busy;
+        CommentBox.IsEnabled = !busy;
+        SymtabOnlyBox.IsEnabled = !busy;
         Mouse.OverrideCursor = busy ? Cursors.Wait : null;
     }
 
@@ -165,7 +188,7 @@ public partial class GenerateFromElfDialog : Window
     }
 
     /// <summary>构建详细对象列表文本（每类最多列 MaxDetailRowsPerCategory 条，防止大 ELF 卡 UI）。</summary>
-    private static string BuildDetailText(A2lModule module)
+    internal static string BuildDetailText(A2lModule module)
     {
         using var w = new StringWriter();
 
@@ -190,16 +213,18 @@ public partial class GenerateFromElfDialog : Window
         {
             if (module.Measurements.Count > 0 || module.Characteristics.Count > 0) w.WriteLine();
             w.WriteLine("[COMPU_METHODS]");
-            foreach (var cm in module.CompuMethods)
+            foreach (var cm in module.CompuMethods.Take(MaxDetailRowsPerCategory))
                 w.WriteLine($"  {cm.Name}  ({cm.ConversionType})");
+            AppendTruncation(w, module.CompuMethods.Count);
         }
 
         if (module.RecordLayouts.Count > 0)
         {
             if (module.Measurements.Count > 0 || module.Characteristics.Count > 0 || module.CompuMethods.Count > 0) w.WriteLine();
             w.WriteLine("[RECORD_LAYOUTS]");
-            foreach (var rl in module.RecordLayouts)
+            foreach (var rl in module.RecordLayouts.Take(MaxDetailRowsPerCategory))
                 w.WriteLine($"  {rl.Name}");
+            AppendTruncation(w, module.RecordLayouts.Count);
         }
 
         return w.ToString();

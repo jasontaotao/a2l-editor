@@ -116,6 +116,23 @@ internal static class A2lFromElfService
         return doc;
     }
 
+    // 返回默认模式（symtabOnly=false）会退化为 symtab-only 的原因；DWARF 可正常读取时返回 null。
+    // 与 Generate 的 DWARF 分支使用同一组判据：.debug_info / .debug_abbrev 缺失或为空即降级。
+    public static string? GetDwarfFallbackReason(string elfPath)
+    {
+        var info = ElfObjectCollector.LoadDebugInfo(elfPath);
+        if (info is not { Length: > 0 })
+            return "no .debug_info";
+        if (info.Length < 11)
+            return "no usable .debug_info";
+        if (ElfObjectCollector.LoadDebugAbbrev(elfPath) is not { Length: > 0 })
+            return "no .debug_abbrev";
+        return null;
+    }
+
+    // 默认模式是否会在生成时退化为 symtab-only（CLI 用它决定是否打印提示）。
+    public static bool WillFallBack(string elfPath) => GetDwarfFallbackReason(elfPath) is not null;
+
     private static A2lMeasurement NewSymtabMeasurement(ElfObject obj) => new(
         obj.Name, "", DataTypeFromSize(obj.Size), DefaultCompuMethodName,
         "0", "0", "0", "0", obj.Address, new LineRange(0, 0),

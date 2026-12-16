@@ -34,14 +34,16 @@
 
                 <Label Grid.Row="0" Grid.Column="0" Content="Module:" Margin="0,0,6,4" />
                 <TextBox x:Name="ModuleBox" Grid.Row="0" Grid.Column="1" Margin="0,0,0,4"
-                         Text="" ToolTip="Leave empty to use the ELF file name" />
+                         Text="" TextChanged="OnOptionTextChanged"
+                         ToolTip="Leave empty to use the ELF file name" />
 
                 <Label Grid.Row="1" Grid.Column="0" Content="Comment:" Margin="0,0,6,4" />
                 <TextBox x:Name="CommentBox" Grid.Row="1" Grid.Column="1" Margin="0,0,0,4"
-                         Text="Generated from ELF" />
+                         Text="Generated from ELF" TextChanged="OnOptionTextChanged" />
 
                 <CheckBox x:Name="SymtabOnlyBox" Grid.Row="2" Grid.Column="1"
-                          Content="Symbol table only (skip DWARF)" />
+                          Content="Symbol table only (skip DWARF)"
+                          Checked="OnOptionCheckChanged" Unchecked="OnOptionCheckChanged" />
             </Grid>
         </GroupBox>
 

@@ -4,6 +4,7 @@ using A2lEditor.Core;
 using A2lEditor.Core.Model;
 using A2lEditor.Core.Parsing;
 using A2lEditor.Core.Serialization;
+using A2lEditor.Core.Skeleton;
 using A2lEditor.Core.Validation;
 using FluentAssertions;
 using Xunit;
@@ -56,6 +57,75 @@ public class A2lFromElfServiceTests
         // 降级产物同样必须能语义 emit 后无损重解析（0 Error）。
         var reparsed = Asap131Parser.ParseText(new A2lDocumentWriter().EmitToString(doc));
         reparsed.Errors.Should().NotContain(e => e.Severity == ErrorSeverity.Error);
+    }
+
+    [Fact]
+    public void WillFallBack_MiniMapFixtureWithoutDebugInfo_TrueWithReason()
+    {
+        A2lFromElfService.WillFallBack("samples/MiniMapFixture.elf").Should().BeTrue();
+        A2lFromElfService.GetDwarfFallbackReason("samples/MiniMapFixture.elf")
+            .Should().Be("no .debug_info");
+    }
+
+    [Fact]
+    public void WillFallBack_SyntheticElfWithDebugInfoAndAbbrev_False()
+    {
+        var elf = BuildSyntheticElf(
+            new[] { ("scalar_u16", 0x1000u, 2u) },
+            debugInfo: BuildDwarfInfo(),
+            debugAbbrev: BuildDwarfAbbrev());
+        var path = WriteTempElf(elf);
+
+        try
+        {
+            A2lFromElfService.WillFallBack(path).Should().BeFalse();
+            A2lFromElfService.GetDwarfFallbackReason(path).Should().BeNull();
+        }
+        finally
+        {
+            TryDelete(path);
+        }
+    }
+
+    [Fact]
+    public void WillFallBack_DebugInfoPresentButAbbrevMissing_TrueWithReason()
+    {
+        var elf = BuildSyntheticElf(
+            new[] { ("scalar_u16", 0x1000u, 2u) },
+            debugInfo: BuildDwarfInfo());
+        var path = WriteTempElf(elf);
+
+        try
+        {
+            A2lFromElfService.WillFallBack(path).Should().BeTrue();
+            A2lFromElfService.GetDwarfFallbackReason(path).Should().Be("no .debug_abbrev");
+        }
+        finally
+        {
+            TryDelete(path);
+        }
+    }
+
+    [Fact]
+    public void DwarfMode_DebugInfoPresentWithoutAbbrev_FallsBackToSymtabMeasurements()
+    {
+        var elf = BuildSyntheticElf(
+            new[] { ("scalar_u16", 0x1000u, 2u) },
+            debugInfo: BuildDwarfInfo());
+        var path = WriteTempElf(elf);
+
+        try
+        {
+            var doc = Asap2PackageApi.GenerateA2lFromElf(path);
+            doc.Modules[0].Characteristics.Should().BeEmpty();
+            doc.Modules[0].Measurements.Should().ContainSingle()
+                .Which.Name.Should().Be("scalar_u16");
+            doc.Modules[0].Measurements[0].DataType.Should().Be(A2lDataType.UWORD);
+        }
+        finally
+        {
+            TryDelete(path);
+        }
     }
 
     [Fact]
