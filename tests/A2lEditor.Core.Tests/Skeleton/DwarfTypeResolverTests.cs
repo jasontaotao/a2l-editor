@@ -158,13 +158,15 @@ public class DwarfTypeResolverTests
     [InlineData(FormRefUdata)]
     public void Resolve_AllTypeReferenceForms_ResolveTargetDie(uint form)
     {
+        // 期望 FLOAT32_IEEE 而非 SLONG：变量 DIE 无 byte_size 时引用解析失败会退化到 Degraded(0)→SLONG，
+        // 用 float 才能让任一引用 form 分支失效时测试变红。
         var abbrev = BuildAbbrev(
             Abbr(1, TagBaseType, false, (AttrName, FormString), (AttrByteSize, FormData1)),
             Abbr(2, TagVariable, false, (AttrName, FormString), (AttrType, form)));
         var body = new BodyBuilder();
         var baseOffset = body.Offset;
         body.Die(1);
-        body.String("int32_t");
+        body.String("float");
         body.Data1(4);
         body.Die(2);
         body.String("v");
@@ -173,7 +175,38 @@ public class DwarfTypeResolverTests
         var info = body.ToUnit();
         var unit = ParseSingleUnit(abbrev, info);
 
-        ResolveVariable(unit, info).Should().Be(new ResolvedType(A2lDataType.SLONG, null));
+        ResolveVariable(unit, info).Should().Be(new ResolvedType(A2lDataType.FLOAT32_IEEE, null));
+    }
+
+    [Fact]
+    public void Resolve_RefAddr_IsAbsolute_NotRelativeToNonZeroUnitOffset()
+    {
+        // ref_addr 是全 .debug_info 绝对偏移：unit.Offset 非零时不能再叠加 unit.Offset。
+        var abbrev = BuildAbbrev(
+            Abbr(1, TagBaseType, false, (AttrName, FormString), (AttrByteSize, FormData1)),
+            Abbr(2, TagVariable, false, (AttrName, FormString), (AttrType, FormRefAddr)));
+
+        var first = new BodyBuilder();
+        first.Die(1);
+        first.String("int");
+        first.Data1(4);
+        var unit1 = first.ToUnit();
+
+        var second = new BodyBuilder(unit1.Length);
+        var baseOffset = second.Offset;
+        second.Die(1);
+        second.String("float");
+        second.Data1(4);
+        second.Die(2);
+        second.String("v");
+        second.TypeRef(FormRefAddr, baseOffset);
+        var info = unit1.Concat(second.ToUnit()).ToArray();
+
+        var units = ElfDwarfReader.ReadDebugInfo(info, abbrev);
+        units.Should().HaveCount(2);
+        units[1].Offset.Should().Be(unit1.Length);
+
+        ResolveVariable(units[1], info).Should().Be(new ResolvedType(A2lDataType.FLOAT32_IEEE, null));
     }
 
     [Fact]
