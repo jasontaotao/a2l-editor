@@ -12,7 +12,8 @@ internal static class ElfObjectCollector
         if (string.IsNullOrEmpty(elfPath) || !File.Exists(elfPath))
             throw new FileNotFoundException("ELF file not found", elfPath);
 
-        var elf = ELFReader.Load(elfPath);
+        // using 确保 IELF 释放底层文件句柄，避免锁住 ELF 文件。
+        using var elf = ELFReader.Load(elfPath);
         var result = new List<ElfObject>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var section in elf.Sections)
@@ -31,7 +32,7 @@ internal static class ElfObjectCollector
         if (string.IsNullOrEmpty(elfPath) || !File.Exists(elfPath))
             throw new FileNotFoundException("ELF file not found", elfPath);
 
-        var elf = ELFReader.Load(elfPath);
+        using var elf = ELFReader.Load(elfPath);
         if (!elf.TryGetSection(".debug_info", out var section))
             return null;
 
@@ -64,7 +65,8 @@ internal static class ElfObjectCollector
                 continue;
 
             var address = Convert.ToUInt64(s.Value);
-            result.Add(new ElfObject(name, address, (uint)size));
+            // A2L 对象尺寸为 uint；超过 uint.MaxValue 的 ELF64 符号显式报错而非静默截断
+            result.Add(new ElfObject(name, address, checked((uint)size)));
         }
     }
 }
