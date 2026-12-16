@@ -27,13 +27,18 @@ internal static class ElfObjectCollector
     }
 
     // 读取 .debug_info 原始字节；无该节或节为空返回 null，供调用方判定是否走 DWARF 路径。
-    public static byte[]? LoadDebugInfo(string elfPath)
+    public static byte[]? LoadDebugInfo(string elfPath) => LoadSection(elfPath, ".debug_info");
+
+    // 读取 .debug_abbrev 原始字节；与 LoadDebugInfo 同口径（无节/空节返回 null）。
+    public static byte[]? LoadDebugAbbrev(string elfPath) => LoadSection(elfPath, ".debug_abbrev");
+
+    private static byte[]? LoadSection(string elfPath, string sectionName)
     {
         if (string.IsNullOrEmpty(elfPath) || !File.Exists(elfPath))
             throw new FileNotFoundException("ELF file not found", elfPath);
 
         using var elf = ELFReader.Load(elfPath);
-        if (!elf.TryGetSection(".debug_info", out var section))
+        if (!elf.TryGetSection(sectionName, out var section))
             return null;
 
         var contents = section.GetContents();

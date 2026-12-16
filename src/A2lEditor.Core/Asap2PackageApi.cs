@@ -35,6 +35,16 @@ public static class Asap2PackageApi
     public static ParseResult<A2lDocument> ParseFile(string path) => Asap131Parser.ParseFile(path);
 
     /// <summary>
+    /// 从 ELF（.symtab + 可选 DWARF）生成 A2L 骨架文档（spec §4.4 / §6 D1–D4）。
+    /// symtabOnly=true 或 ELF 无 .debug_info 时退化为全 MEASUREMENT；完整模式标量 →
+    /// CHARACTERISTIC、数组 → MEASUREMENT + MATRIX_DIM、指针对象丢弃。
+    /// </summary>
+    public static A2lDocument GenerateA2lFromElf(string elfPath, string? moduleName = null,
+        string comment = "Generated from ELF", bool symtabOnly = false,
+        string? filter = null, string? addressRange = null)
+        => Skeleton.A2lFromElfService.Generate(elfPath, moduleName, comment, symtabOnly, filter, addressRange);
+
+    /// <summary>
     /// 真机数据的跨块一致性检查（spec §4.7 的三处矛盾）。Task 14/16/17/18 各往里加一种
     /// 检查；本任务只做 §4.7-a 的字节序冲突提醒。
     /// </summary>
