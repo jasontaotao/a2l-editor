@@ -41,7 +41,9 @@ public class A2lFromElfServiceTests
     public void FilterRegex_KeepsOnlyMatchingNames()
     {
         var doc = Asap2PackageApi.GenerateA2lFromElf("samples/MiniMapFixture.elf", symtabOnly: true, filter: "^Battery");
-        doc.Modules[0].Measurements.Should().ContainSingle(m => m.Name == "Battery_Voltage");
+        var measurements = doc.Modules[0].Measurements;
+        measurements.Should().ContainSingle();
+        measurements[0].Name.Should().Be("Battery_Voltage");
     }
 
     [Fact]
@@ -50,14 +52,46 @@ public class A2lFromElfServiceTests
         var doc = Asap2PackageApi.GenerateA2lFromElf("samples/MiniMapFixture.elf");
         doc.Modules[0].Measurements.Should().HaveCount(3); // 无 DWARF → 降级
         doc.Modules[0].Characteristics.Should().BeEmpty();
+
+        // 降级产物同样必须能语义 emit 后无损重解析（0 Error）。
+        var reparsed = Asap131Parser.ParseText(new A2lDocumentWriter().EmitToString(doc));
+        reparsed.Errors.Should().NotContain(e => e.Severity == ErrorSeverity.Error);
     }
 
     [Fact]
-    public void FilterMatchesNothing_Throws()
+    public void FilterMatchesNothing_ThrowsInvalidOperationWithClearMessage()
     {
         FluentActions.Invoking(() => Asap2PackageApi.GenerateA2lFromElf(
                 "samples/MiniMapFixture.elf", symtabOnly: true, filter: "^ZZZ_NoSuch"))
-            .Should().Throw<Exception>();
+            .Should().Throw<InvalidOperationException>()
+            .WithMessage("*No A2L-generatable objects*");
+    }
+
+    [Fact]
+    public void EmittedText_HasSharedCmDefaultWithIdentityLinearCoefficients_AndReparsesClean()
+    {
+        var doc = Asap2PackageApi.GenerateA2lFromElf("samples/MiniMapFixture.elf", symtabOnly: true);
+        doc.Modules[0].CompuMethods.Should().ContainSingle();
+        doc.Modules[0].CompuMethods[0].Name.Should().Be("CM_DEFAULT");
+
+        var text = new A2lDocumentWriter().EmitToString(doc);
+        text.Should().Contain("CM_DEFAULT");
+        // A2lDocumentWriter 对 CoeffsLinearConversion(1.0, 0.0) 输出 "COEFFS_LINEAR 1 0"
+        text.Should().Contain("COEFFS_LINEAR 1 0");
+        // 退化存根 COEFFS 1 0 0 0 0 0 不得回潮
+        text.Should().NotContain("COEFFS 1 0 0 0 0 0");
+
+        var reparsed = Asap131Parser.ParseText(text);
+        reparsed.Value.Should().NotBeNull();
+        reparsed.Errors.Should().NotContain(e => e.Severity == ErrorSeverity.Error);
+        new A2lValidator().Validate(reparsed.Value!)
+            .Should().NotContain(e => e.Severity == ErrorSeverity.Error);
+
+        var cm = reparsed.Value!.Modules[0].CompuMethods.Single(c => c.Name == "CM_DEFAULT");
+        cm.ConversionType.Should().Be("LINEAR");
+        var linear = cm.Conversion.Should().BeOfType<CoeffsLinearConversion>().Subject;
+        linear.A.Should().Be(1.0);
+        linear.B.Should().Be(0.0);
     }
 
     [Theory]
@@ -72,13 +106,99 @@ public class A2lFromElfServiceTests
     }
 
     [Fact]
+    public void AddressRange_DistinctAddresses_KeepsOnlyInclusiveInRangeObjects()
+    {
+        var elf = BuildSyntheticElf(new[]
+        {
+            ("low_addr", 0x1000u, 4u),
+            ("mid_addr", 0x2000u, 4u),
+            ("high_addr", 0x3000u, 4u),
+        });
+        var path = WriteTempElf(elf);
+
+        try
+        {
+            // 闭区间：0x1000 与 0x2000 都在内，0x3000 被上界排除
+            var hex = Asap2PackageApi.GenerateA2lFromElf(path, symtabOnly: true, addressRange: "0x1000-0x2000");
+            hex.Modules[0].Measurements.Select(m => m.Name)
+                .Should().BeEquivalentTo("low_addr", "mid_addr");
+
+            // 十进制区间与十六进制等价
+            var dec = Asap2PackageApi.GenerateA2lFromElf(path, symtabOnly: true, addressRange: "8192-12288");
+            dec.Modules[0].Measurements.Select(m => m.Name)
+                .Should().BeEquivalentTo("mid_addr", "high_addr");
+
+            // 两端各收进 1 字节：两个端点对象都被排除
+            var inner = Asap2PackageApi.GenerateA2lFromElf(path, symtabOnly: true, addressRange: "0x1001-0x2FFF");
+            inner.Modules[0].Measurements.Select(m => m.Name)
+                .Should().BeEquivalentTo("mid_addr");
+        }
+        finally
+        {
+            TryDelete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("0x4000-0x5000")]
+    [InlineData("0x0-0xFFF")]
+    public void AddressRange_ExcludesAllObjects_ThrowsInvalidOperation(string range)
+    {
+        var elf = BuildSyntheticElf(new[]
+        {
+            ("low_addr", 0x1000u, 4u),
+            ("mid_addr", 0x2000u, 4u),
+            ("high_addr", 0x3000u, 4u),
+        });
+        var path = WriteTempElf(elf);
+
+        try
+        {
+            FluentActions.Invoking(() => Asap2PackageApi.GenerateA2lFromElf(
+                    path, symtabOnly: true, addressRange: range))
+                .Should().Throw<InvalidOperationException>()
+                .WithMessage("*No A2L-generatable objects*");
+        }
+        finally
+        {
+            TryDelete(path);
+        }
+    }
+
+    [Fact]
     public void FilterAndAddressRange_BothApplyAsAnd()
     {
-        var doc = Asap2PackageApi.GenerateA2lFromElf(
-            "samples/MiniMapFixture.elf", symtabOnly: true,
-            filter: "Voltage|Current", addressRange: "0x08000000-0x08000000");
-        doc.Modules[0].Measurements.Select(m => m.Name)
-            .Should().BeEquivalentTo("Battery_Voltage", "Pack_Current");
+        var elf = BuildSyntheticElf(new[]
+        {
+            ("alpha_addr", 0x1000u, 4u),
+            ("beta_addr", 0x2000u, 4u),
+            ("gamma_addr", 0x3000u, 4u),
+            ("delta_addr", 0x4000u, 4u),
+        });
+        var path = WriteTempElf(elf);
+
+        try
+        {
+            // filter 单独留 alpha/beta；range 单独留 beta/gamma；AND 交集只剩 beta。
+            var filterOnly = Asap2PackageApi.GenerateA2lFromElf(
+                path, symtabOnly: true, filter: "^(alpha|beta)");
+            filterOnly.Modules[0].Measurements.Select(m => m.Name)
+                .Should().BeEquivalentTo("alpha_addr", "beta_addr");
+
+            var rangeOnly = Asap2PackageApi.GenerateA2lFromElf(
+                path, symtabOnly: true, addressRange: "0x2000-0x3000");
+            rangeOnly.Modules[0].Measurements.Select(m => m.Name)
+                .Should().BeEquivalentTo("beta_addr", "gamma_addr");
+
+            var both = Asap2PackageApi.GenerateA2lFromElf(
+                path, symtabOnly: true, filter: "^(alpha|beta)", addressRange: "0x2000-0x3000");
+            both.Modules[0].Measurements.Should().ContainSingle();
+            both.Modules[0].Measurements[0].Name.Should().Be("beta_addr");
+        }
+        finally
+        {
+            TryDelete(path);
+        }
     }
 
     [Theory]
@@ -185,22 +305,33 @@ public class A2lFromElfServiceTests
             module.Characteristics.Should().NotContain(c => c.Name == "ptr_var");
             module.Measurements.Should().NotContain(m => m.Name == "ptr_var");
 
-            module.CompuMethods.Should().ContainSingle(c => c.Name == "CM_DEFAULT");
+            module.CompuMethods.Should().ContainSingle();
+            module.CompuMethods[0].Name.Should().Be("CM_DEFAULT");
+            module.CompuMethods[0].ConversionType.Should().Be("LINEAR");
+            module.CompuMethods[0].Conversion.Should().Be(new CoeffsLinearConversion(1.0, 0.0));
             module.RecordLayouts.Select(r => r.Name)
                 .Should().BeEquivalentTo("Scalar_UWORD", "Scalar_SLONG", "Scalar_ULONG");
+            var uwordLayout = module.RecordLayouts.Single(r => r.Name == "Scalar_UWORD");
+            uwordLayout.Entries.Should().ContainSingle();
+            uwordLayout.Entries[0].Should().Be(new RecordLayoutEntry(
+                "FNC_VALUES", 1, "UWORD", "COLUMN_DIR", "DIRECT", null, null));
             new A2lValidator().Validate(doc).Should().NotContain(e => e.Severity == ErrorSeverity.Error);
 
-            // 语义 emit 输出 MATRIX_DIM 且可被解析器读回。
-            // 注：brief 指定的 CM_DEFAULT 存根 RatFuncConversion(1,0,0,0,0,0) 分母恒 0，
-            // 重解析时解析器按退化 RAT_FUNC 记 Error（模型级 A2lValidator 不查此项）——
-            // 这是 spec 指定值的已知后果，已在 task-5-report 标出，本断言只钉 MATRIX_DIM 往返。
+            // 语义 emit 必须可被解析器无损读回：MATRIX_DIM 往返、CM_DEFAULT 恒等线性、0 Error。
             var text = new A2lDocumentWriter().EmitToString(doc);
             text.Should().Contain("MATRIX_DIM 2");
+            text.Should().Contain("CM_DEFAULT");
+            text.Should().Contain("COEFFS_LINEAR 1 0");
             var reparsed = Asap131Parser.ParseText(text);
             reparsed.Value.Should().NotBeNull();
+            reparsed.Errors.Should().NotContain(e => e.Severity == ErrorSeverity.Error);
+            new A2lValidator().Validate(reparsed.Value!)
+                .Should().NotContain(e => e.Severity == ErrorSeverity.Error);
             reparsed.Value!.Modules[0].Measurements
                 .Should().Contain(m => m.Name == "array_s32" && m.BodyTail != null &&
                                        m.BodyTail.Contains("MATRIX_DIM 2"));
+            reparsed.Value!.Modules[0].CompuMethods.Single(c => c.Name == "CM_DEFAULT")
+                .Conversion.Should().BeOfType<CoeffsLinearConversion>();
         }
         finally
         {

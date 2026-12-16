@@ -77,7 +77,8 @@ internal static class A2lFromElfService
         {
             new A2lCompuMethod(
                 DefaultCompuMethodName, DefaultCompuMethodName, "LINEAR", "%.2", "",
-                new RatFuncConversion(1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                // 恒等线性换算 phys = raw（spec §4.4 / D2）：emit 为 COEFFS_LINEAR 1 0。
+                new CoeffsLinearConversion(1.0, 0.0),
                 new LineRange(0, 0)),
         };
         var recordLayouts = BuildRecordLayouts(measurements, characteristics);
