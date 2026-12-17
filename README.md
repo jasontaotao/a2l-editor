@@ -70,7 +70,7 @@
 - **v0.21 Batch C —— 架构债清理** —— `A2lDocument.HasSemanticEdits` 显式不变量取代散落的 `RawText=""`；CLI 退出码统一为 0 / 1 / 2；Export to Excel 与 Apply MAP 下沉进 `MainWindowViewModel`（对话框走 `IDialogService`，新增 `SaveExcelFile` / `OpenMapFile` / `Confirm`）；Save/SaveAs 的 IO 异常经对话框上报不再崩进程；**Format 菜单实装**（解析后语义重排版，未知块逐字保真）；关闭时未保存提示；`A2lEditor.Reuse` 的仓库外链接源 vendor 进 `Legacy/`。
 - **v0.21 Batch C2 —— 异步化 + 三路合并** —— Core 异步加载 / 解析（`A2lTextFileReader.ReadTextAsync` / `Asap131Parser.ParseTextAsync` / `A2lDocument.LoadFromFileAsync`，均带 `CancellationToken`）；GUI Open / OpenRecent 改 `AsyncRelayCommand`；树懒加载 + UI 虚拟化；语法高亮分类移到后台线程（generation 守卫，最新请求胜出）；**三路合并**（`A2lMergeService.MergeThreeWay`，共同祖先 + 块级粒度：单侧改动采纳 / 双侧同改幂等 / 双侧异改冲突并 ours 胜出 / 一删一改冲突按 ours 状态），CLI `merge threeway <ancestor> <ours> <theirs> [--output]`（退出码无冲突 0 / 有冲突 1 / 操作错误 2）；**GUI 三路合并入口留待后续版本**。
 
-## UI 中文化（v0.23 前滚改动）
+## UI 中文化（v0.22 之后滚入的改动）
 
 - 主窗口菜单、工具栏、状态栏、对话框、错误列表、对象详情全部为中文；菜单助记符使用 `文件(_F)` 形式。
 - 「从 ELF 生成」「从 Excel 导入」「文件比较」「合并冲突」「MAP 应用报告」对话框的底部按钮条布局修正（DockPanel `LastChildFill` 导致的按钮纵向拉伸问题）。
@@ -114,7 +114,7 @@ dotnet run --project src/A2lEditor.App
 dotnet src/A2lEditor.Cli/bin/Release/net8.0/a2l-editor.dll validate samples/BmsModel.a2l
 ```
 
-`scripts/package.ps1`（或直接 `dotnet publish`，见脚本正文）会产出面向 Windows x64 的自包含单文件可执行程序 `publish/a2l-editor.exe`（约 79 MB）。
+`scripts/package.ps1`（或直接 `dotnet publish`，见脚本正文）会产出面向 Windows x64 的自包含单文件可执行程序 `publish/a2l-editor.exe`（约 79 MB）。该 exe 是 **CLI 版本**（`A2lEditor.Cli` 工程），GUI 需用 `dotnet run --project src/A2lEditor.App` 启动。
 
 ## 预提交钩子（覆盖率门槛）
 
